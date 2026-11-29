@@ -15,9 +15,11 @@
     <script type="module">
         import OPHTML from '../dyHTML/ophtml.js';
         import { setupStudioVideo } from './studio-video.js';
+        import { setupMenuWaves } from './menu-waves.js';
         OPHTML.html.root = './coms/';
 
         const menu = document.querySelector('#menu-items');
+        const menuWaves = setupMenuWaves(menu);
         const back = document.querySelector('#menu-back');
         const title = document.querySelector('#menu-title');
         const studioItem = menu.querySelector('[data-menu="studio"]');
@@ -264,6 +266,7 @@
             title.textContent = 'STUDIO';
             title.hidden = false;
             back.hidden = false;
+            menuWaves.reset();
             menu.replaceChildren();
             for (const label of ['8 BALL', 'SNOOKER']) {
                 const child = document.createElement('op-com');
@@ -277,6 +280,7 @@
 
         back.addEventListener('click', async () => {
             studioVideo.setActive(false);
+            menuWaves.reset();
             menu.replaceChildren(...homeItems);
             title.hidden = true;
             back.hidden = true;
@@ -321,7 +325,7 @@
             overflow: hidden;
             pointer-events: none;
             opacity: 0;
-            transition: opacity 220ms ease;
+            transition: opacity 650ms ease;
         }
 
         #menu-items .menu-item-waves::before,
@@ -332,22 +336,34 @@
             top: 32%;
             width: 220%;
             height: 220%;
-            border-radius: 44% 46% 43% 47%;
-            background: rgba(96, 96, 96, 0.26);
-            animation: menu-item-wave 6s linear infinite paused;
+            border-radius: var(--wave-radius-a, 44% 46% 43% 47%);
+            background: linear-gradient(180deg, rgba(96, 96, 96, 0),
+                rgba(96, 96, 96, 0.34) 24%, rgba(96, 96, 96, 0.18));
+            translate: var(--wave-x, 0px) var(--wave-y, 0px);
+            transition: translate 650ms cubic-bezier(0.22, 1, 0.36, 1);
+            animation: menu-item-wave var(--wave-duration-a, 6s) linear var(--wave-delay-a, 0s) infinite paused,
+                menu-item-wave-fade var(--wave-fade-a, 3.8s) ease-in-out var(--wave-delay-a, 0s) infinite paused;
         }
 
         #menu-items .menu-item-waves::after {
             top: 42%;
-            border-radius: 47% 43% 46% 44%;
-            background: rgba(64, 64, 64, 0.58);
-            animation-duration: 8s;
-            animation-direction: reverse;
+            border-radius: var(--wave-radius-b, 47% 43% 46% 44%);
+            background: linear-gradient(180deg, rgba(64, 64, 64, 0),
+                rgba(80, 80, 80, 0.64) 26%, rgba(64, 64, 64, 0.3));
+            translate: calc(var(--wave-x, 0px) * -0.65) calc(var(--wave-y, 0px) * -0.5);
+            animation-duration: var(--wave-duration-b, 8s), var(--wave-fade-b, 4.8s);
+            animation-delay: var(--wave-delay-b, -2s), var(--wave-delay-b, -2s);
+            animation-direction: reverse, normal;
         }
 
         @keyframes menu-item-wave {
             from { transform: rotate(0deg); }
             to { transform: rotate(360deg); }
+        }
+
+        @keyframes menu-item-wave-fade {
+            0%, 100% { opacity: 0.18; }
+            50% { opacity: 0.9; }
         }
 
         #menu-items .menu-item-label {
@@ -449,6 +465,7 @@
             #menu-items .menu-item-waves::before,
             #menu-items .menu-item-waves::after {
                 animation: none;
+                transition: none;
             }
         }
     </style>

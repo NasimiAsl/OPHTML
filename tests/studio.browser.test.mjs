@@ -114,6 +114,82 @@ test('Studio hover lazily loads a paused midpoint with the requested appearance'
     await page.screenshot({ path: '/tmp/ophtml-studio-desktop.png' });
 });
 
+test('menu waves fade in and out and ease toward mouse movement', async () => {
+    await openMenu();
+    const item = page.locator('#menu-items > op-com').nth(2);
+    const waves = item.locator('.menu-item-waves');
+    const box = await item.boundingBox();
+    assert.equal(await waves.evaluate(element => getComputedStyle(element).opacity), '0');
+    await item.hover({ position: { x: box.width / 2, y: 18 } });
+    await page.waitForFunction(() => {
+        const opacity = Number(getComputedStyle(document.querySelector('#menu-items > op-com:nth-child(3) .menu-item-waves')).opacity);
+        return opacity > 0 && opacity < 0.95;
+    });
+    await page.waitForFunction(() =>
+        getComputedStyle(document.querySelector('#menu-items > op-com:nth-child(3) .menu-item-waves')).opacity === '1');
+    const before = await item.evaluate(element => ({
+        x: element.style.getPropertyValue('--wave-x'),
+        y: element.style.getPropertyValue('--wave-y'),
+        profile: element.style.getPropertyValue('--wave-duration-a'),
+        translate: getComputedStyle(element.querySelector('.menu-item-waves'), '::before').translate,
+    }));
+    assert.ok(before.profile, 'hover creates a varied wave profile');
+    await page.mouse.move(box.x + box.width * 0.75, box.y + box.height * 0.65);
+    await page.waitForFunction(before => {
+        const style = document.querySelector('#menu-items > op-com:nth-child(3)').style;
+        return style.getPropertyValue('--wave-x') !== before.x || style.getPropertyValue('--wave-y') !== before.y;
+    }, before);
+    await page.waitForFunction(translate => getComputedStyle(
+        document.querySelector('#menu-items > op-com:nth-child(3) .menu-item-waves'), '::before').translate !== translate,
+    before.translate);
+    const moved = await item.evaluate(element => ({
+        x: parseFloat(element.style.getPropertyValue('--wave-x')),
+        y: parseFloat(element.style.getPropertyValue('--wave-y')),
+        profile: element.style.getPropertyValue('--wave-duration-a'),
+        color: getComputedStyle(element.querySelector('.menu-item-label')).color,
+    }));
+    assert.equal(moved.profile, before.profile, 'moving across inner elements keeps the current animation profile');
+    assert.ok(Math.abs(moved.x) <= 18 && Math.abs(moved.y) <= 16);
+    assert.equal(moved.color, 'rgb(255, 255, 255)');
+    await page.mouse.move(0, 0);
+    await page.waitForFunction(() => {
+        const opacity = Number(getComputedStyle(document.querySelector('#menu-items > op-com:nth-child(3) .menu-item-waves')).opacity);
+        return opacity > 0 && opacity < 1;
+    });
+    await page.waitForFunction(() =>
+        getComputedStyle(document.querySelector('#menu-items > op-com:nth-child(3) .menu-item-waves')).opacity === '0');
+    assert.equal(await item.evaluate(element => element.style.getPropertyValue('--wave-x')), '0px');
+    assert.equal(await waves.evaluate(element => getComputedStyle(element, '::before').animationPlayState), 'paused, paused');
+});
+
+test('wave controls work after submenu navigation and respect motion preferences', async () => {
+    await openMenu();
+    await page.keyboard.press('Tab');
+    assert.ok(await page.locator('#studio-item').evaluate(element =>
+        element.matches(':focus-visible') && element.style.getPropertyValue('--wave-duration-a')));
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.querySelector('#menu-items').children.length === 2 &&
+        [...document.querySelectorAll('#menu-items > op-com')].every(item => item.style.transform));
+    const item = page.locator('#menu-items > op-com').first();
+    await item.hover();
+    await page.waitForFunction(() =>
+        document.querySelector('#menu-items > op-com').style.getPropertyValue('--wave-x'));
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.waitForFunction(() =>
+        document.querySelector('#menu-items > op-com').style.getPropertyValue('--wave-x') === '0px');
+    const box = await item.boundingBox();
+    await page.mouse.move(box.x + box.width * 0.75, box.y + box.height / 2);
+    assert.equal(await item.locator('.menu-item-waves').evaluate(element =>
+        getComputedStyle(element, '::before').animationName), 'none');
+    assert.equal(await item.evaluate(element => element.style.getPropertyValue('--wave-x')), '0px');
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.mouse.move(box.x + box.width * 0.3, box.y + box.height / 2);
+    await page.waitForFunction(() =>
+        document.querySelector('#menu-items > op-com').style.getPropertyValue('--wave-x') !== '0px');
+    await page.locator('#menu-back').click();
+    await expectPaused();
+});
+
 test('black video pixels leave the page unchanged while light details remain visible', async () => {
     await openMenu();
     await page.locator('#studio-item').click();

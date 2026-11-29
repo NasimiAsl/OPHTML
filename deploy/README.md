@@ -6,9 +6,13 @@ Serve the repository over HTTP and open `/deploy/Index.html`. The page imports
 All page text uses the bundled `OP-Rounded-Pixel-Regular.woff2` font.
 
 Menu items use a dark gray background (`#1c1c1c`) with two gently moving gray wave
-layers on hover or keyboard focus. White labels enlarge by 12% through a short
-transition. Wave animation pauses when an item is no longer hovered or focused,
-and stays static when reduced motion is requested.
+layers on hover or keyboard focus. Wave edges fade gradually, and the layers
+have independent fade cycles and randomized shapes, timing, and phases. Mouse
+movement shifts them in opposite directions with a small, smoothly eased random
+drift. Pointer updates are coalesced to one per animation frame; CSS handles the
+motion between updates. Waves fade in and out over 650ms. White labels enlarge
+by 12%. Wave animation pauses when an item is no longer hovered or focused, and
+stays static when reduced motion is requested.
 
 Hovering Studio shows a paused frame from the recording's midpoint. Vertical
 pointer movement smoothly scrubs forward when moving down and backward when
@@ -74,7 +78,8 @@ node --test --test-timeout=60000 tests/studio.browser.test.mjs
 ```
 
 The tests cover paused midpoint previews, slow forward/backward scrubbing,
-decoded frame cadence in both directions, appearance, black-background blending,
+decoded frame cadence in both directions, wave fading and mouse response,
+motion preferences, appearance, black-background blending,
 actual desktop/mobile playback, lazy loading, submenu behavior, keyboard activation, simulated page
 visibility, interrupted startup, and playback before full download on a throttled
 connection. Screenshots go to the system temporary directory.
