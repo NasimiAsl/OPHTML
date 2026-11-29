@@ -74,7 +74,16 @@ async function expectPlaying(section = 'studio') {
         const video = document.querySelector('#' + section + '-video');
         return !video.paused && video.currentTime > 0 &&
             document.querySelector('#' + section + '-background').classList.contains('is-visible');
-    }, section);
+    }, section).catch(async error => {
+        console.error('Playback state', section, await page.evaluate(() => ({
+            title: document.querySelector('#menu-title').textContent,
+            videos: [...document.querySelectorAll('video')].map(video => ({ id: video.id, src: video.getAttribute('src'),
+                paused: video.paused, time: video.currentTime, ready: video.readyState, error: video.error?.message })),
+            selected: [...document.querySelectorAll('op-com[data-menu]')].map(item => [item.dataset.menu, item.getAttribute('aria-expanded')]),
+            input: window.mobileInputTrace,
+        })));
+        throw error;
+    });
 }
 
 async function expectPaused(section = 'studio') {
@@ -89,6 +98,66 @@ async function expectMidpoint(section = 'studio') {
             Math.abs(video.currentTime - video.duration / 2) < 0.05 &&
             document.querySelector('#' + section + '-background').classList.contains('is-visible');
     }, section);
+}
+
+async function expectCompactLayout() {
+    await page.evaluate(() => document.fonts.ready);
+    await page.waitForFunction(() => {
+        const menu = document.querySelector('#menu-items');
+        const items = [...menu.children].filter(element => element.localName === 'op-com');
+        const columns = Math.min(items.length, matchMedia('(orientation: landscape)').matches ? 3 : 2);
+        const style = getComputedStyle(menu);
+        if (style.display !== 'grid' || style.gridTemplateColumns.split(' ').length !== columns ||
+            style.gridTemplateRows.split(' ').length !== Math.ceil(items.length / columns))
+            return false;
+        const visible = ['#app-heading', '#menu-title', '#menu-back', '#brand-mark']
+            .map(selector => document.querySelector(selector)).filter(element => element.getClientRects().length);
+        const elements = [...visible, ...items];
+        const inside = element => {
+            const rect = element.getBoundingClientRect();
+            return rect.x >= -1 && rect.y >= -1 && rect.right <= innerWidth + 1 && rect.bottom <= innerHeight + 1;
+        };
+        if (!elements.every(inside) || !items.every(item => item.style.transform))
+            return false;
+        const rects = items.map(item => item.getBoundingClientRect());
+        for (let a = 0; a < rects.length; a++) {
+            for (let b = a + 1; b < rects.length; b++) {
+                const width = Math.min(rects[a].right, rects[b].right) - Math.max(rects[a].left, rects[b].left);
+                const height = Math.min(rects[a].bottom, rects[b].bottom) - Math.max(rects[a].top, rects[b].top);
+                if (width > 1 && height > 1)
+                    return false;
+            }
+        }
+        for (const name of ['studio', 'store']) {
+            const label = document.querySelector('#' + name + '-item .menu-item-label');
+            if (label && label.isConnected && label.getBoundingClientRect().height > parseFloat(getComputedStyle(label).lineHeight) * 1.5)
+                return false;
+        }
+        const root = document.scrollingElement;
+        return root.scrollWidth <= innerWidth && root.scrollHeight <= innerHeight;
+    }).catch(async error => {
+        console.error('Compact layout state', await page.evaluate(() => ({
+            viewport: [innerWidth, innerHeight], scroll: [document.scrollingElement.scrollWidth, document.scrollingElement.scrollHeight],
+            columns: getComputedStyle(document.querySelector('#menu-items')).gridTemplateColumns,
+            rows: getComputedStyle(document.querySelector('#menu-items')).gridTemplateRows,
+            size: document.querySelector('#menu-items').style.getPropertyValue('--menu-item-size'),
+            elements: [...document.querySelectorAll('#app-heading, #menu-title, #menu-back, #brand-mark, #menu-items > op-com')]
+                .filter(element => element.getClientRects().length).map(element => ({ id: element.id, text: element.textContent.trim(),
+                    ...element.getBoundingClientRect().toJSON(), labelHeight: element.querySelector('.menu-item-label')?.getBoundingClientRect().height,
+                    lineHeight: element.querySelector('.menu-item-label') ? getComputedStyle(element.querySelector('.menu-item-label')).lineHeight : null })),
+        })));
+        await page.screenshot({ path: '/tmp/ophtml-compact-layout-failure.png' });
+        throw error;
+    });
+}
+
+async function openMobile(viewport) {
+    await context.close();
+    context = await browser.newContext({ viewport, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
+    page = await context.newPage();
+    page.setDefaultTimeout(10000);
+    await openMenu();
+    await expectCompactLayout();
 }
 
 test('Studio hover lazily loads a paused midpoint with the requested appearance', async () => {
@@ -547,4 +616,121 @@ test('Store fast-start streams play before full download on a throttled connecti
             video.buffered.end(index) - video.buffered.start(index)).reduce((sum, value) => sum + value, 0) }));
     assert.ok(buffer.seconds < buffer.duration - 0.1, 'Store plays before the complete file is buffered');
     assert.ok(mediaRequests.some(request => request.path.endsWith('/store.mp4') && request.range?.startsWith('bytes=')));
+});
+
+for (const viewport of [
+    { width: 320, height: 568 }, { width: 360, height: 640 },
+    { width: 390, height: 844 }, { width: 430, height: 932 },
+    { width: 844, height: 390 }, { width: 568, height: 320 },
+]) {
+    test(`mobile ${viewport.width}x${viewport.height} fits both sections and prevents body scrolling`, async () => {
+        await openMobile(viewport);
+        await page.evaluate(() => {
+            window.mobileInputTrace = [];
+            for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'click', 'lostpointercapture']) {
+                document.addEventListener(type, event => {
+                    const item = event.target instanceof Element ? event.target.closest('op-com') : null;
+                    window.mobileInputTrace.push({ type, x: event.clientX, y: event.clientY, target: event.target.id || event.target.localName,
+                        menu: item?.dataset.menu, dragging: item?.classList.contains('is-dragging'), prevented: event.defaultPrevented });
+                    if (window.mobileInputTrace.length > 18)
+                        window.mobileInputTrace.shift();
+                });
+            }
+        });
+        const session = await context.newCDPSession(page);
+        const heading = await page.locator('#app-heading').boundingBox();
+        await session.send('Input.synthesizeScrollGesture', {
+            x: viewport.width / 2, y: heading.y + 8, yDistance: 160, gestureSourceType: 'touch', preventFling: true,
+        });
+        await page.mouse.wheel(200, 400);
+        await page.evaluate(() => scrollTo(100, 400));
+        assert.deepEqual(await page.evaluate(() => [scrollX, scrollY]), [0, 0]);
+        await expectCompactLayout();
+        for (const section of ['store', 'studio']) {
+            await page.locator('#' + section + '-item').tap();
+            await expectPlaying(section);
+            await expectCompactLayout();
+            const back = await page.locator('#menu-back').boundingBox();
+            assert.ok(back.width >= 44 && back.height >= 44);
+            await page.locator('#menu-back').tap();
+            await expectPaused(section);
+            await expectCompactLayout();
+        }
+        assert.ok(mediaRequests.every(request => request.path.endsWith('-mobile.mp4')));
+        await page.screenshot({ path: `/tmp/ophtml-responsive-${viewport.width}x${viewport.height}.png` });
+    });
+}
+
+test('rotation and viewport changes reflow the menu while Store keeps playing', async () => {
+    await openMobile({ width: 390, height: 844 });
+    await page.locator('#store-item').tap();
+    await expectPlaying('store');
+    await expectCompactLayout();
+    for (const viewport of [{ width: 844, height: 390 }, { width: 320, height: 568 }, { width: 430, height: 932 }]) {
+        await page.setViewportSize(viewport);
+        await expectCompactLayout();
+        await expectPlaying('store');
+        assert.deepEqual(await page.evaluate(() => [scrollX, scrollY]), [0, 0]);
+    }
+    await page.locator('#menu-back').tap();
+    await expectPaused('store');
+    await expectCompactLayout();
+});
+
+test('mobile layout reserves room for system insets', async () => {
+    await openMobile({ width: 320, height: 568 });
+    // Emulate the used safe-area padding without depending on host device hardware.
+    await page.addStyleTag({ content: '#app-shell { padding-top:44px; padding-bottom:34px; } #brand-mark { top:44px; }' });
+    await expectCompactLayout();
+    await page.locator('#store-item').tap();
+    await expectPlaying('store');
+    await expectCompactLayout();
+    const heading = await page.locator('#app-heading').boundingBox();
+    const back = await page.locator('#menu-back').boundingBox();
+    assert.ok(heading.y >= 44);
+    assert.ok(back.y + back.height <= 568 - 34 + 1);
+    await page.locator('#menu-back').tap();
+    await expectCompactLayout();
+});
+
+test('touch dragging stays within the mobile arena without scrolling the page', async () => {
+    await openMobile({ width: 320, height: 568 });
+    const item = page.locator('#store-item');
+    const box = await item.boundingBox();
+    const session = await context.newCDPSession(page);
+    const start = { x: box.x + box.width / 2, y: box.y + box.height / 2, id: 1 };
+    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [start] });
+    await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...start, x: start.x - 70, y: start.y - 60 }] });
+    await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.waitForFunction(() => {
+        const menu = document.querySelector('#menu-items').getBoundingClientRect();
+        return [...document.querySelectorAll('#menu-items > op-com')].every(item => {
+            const rect = item.getBoundingClientRect();
+            return rect.left >= menu.left - 1 && rect.top >= menu.top - 1 &&
+                rect.right <= menu.right + 1 && rect.bottom <= menu.bottom + 1;
+        });
+    });
+    assert.deepEqual(await page.evaluate(() => [scrollX, scrollY]), [0, 0]);
+    assert.equal(await page.locator('#menu-items > op-com').count(), 6);
+    assert.equal(await page.locator('#menu-back').isHidden(), true);
+});
+
+test('a fresh tap after dragging opens the item without waiting for the drag click guard', async () => {
+    await openMobile({ width: 320, height: 568 });
+    const item = page.locator('#store-item'), box = await item.boundingBox();
+    const arena = await page.locator('#menu-items').boundingBox();
+    const session = await context.newCDPSession(page);
+    const point = { x: box.x + box.width / 2, y: box.y + box.height / 2, id: 1 };
+    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+    await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...point, x: arena.x + 5, y: arena.y + 5 }] });
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...point, x: arena.x + 3, y: arena.y + 3 }] });
+    await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    assert.equal(await page.locator('#menu-back').isHidden(), true);
+    const target = await item.boundingBox();
+    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: target.x + target.width / 2, y: target.y + target.height / 2, id: 1 }] });
+    await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expectPlaying('store');
+    assert.equal(await page.locator('#menu-title').textContent(), 'STORE');
+    assert.deepEqual(await page.evaluate(() => [scrollX, scrollY]), [0, 0]);
 });

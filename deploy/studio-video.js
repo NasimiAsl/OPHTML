@@ -99,6 +99,7 @@ export function setupMenuVideo(video, trigger, backdrop, { onPreviewChange = () 
         if (!video.hasAttribute('src')) {
             const connection = navigator.connection;
             const useSmallVideo = matchMedia('(max-width: 700px)').matches ||
+                matchMedia('(pointer: coarse)').matches ||
                 connection?.saveData || /^(slow-)?2g$/.test(connection?.effectiveType);
             video.preload = 'metadata';
             video.src = useSmallVideo ? video.dataset.mobileSrc : video.dataset.src;

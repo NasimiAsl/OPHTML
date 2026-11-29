@@ -5,6 +5,14 @@ Serve the repository over HTTP and open `/deploy/Index.html`. The page imports
 
 All page text uses the bundled `OP-Rounded-Pixel-Regular.woff2` font.
 
+The page stays fixed to the viewport with body scrolling and overscroll disabled.
+Phones and short windows use a grid that fits the available height: two columns
+in portrait and three in landscape, with smaller menus centered automatically.
+Circle sizes, headings, and captions adapt to the screen; Back keeps a minimum
+44px target and remains above the bottom safe area. Very short landscape screens
+hide the secondary tagline to leave room for navigation. Resizing, rotation, and
+browser toolbar changes recalculate the layout and drag boundaries.
+
 Menu items use a dark gray background (`#1c1c1c`) with two gently moving gray wave
 layers on hover or keyboard focus. Wave edges fade gradually, and the layers
 have independent fade cycles and randomized shapes, timing, and phases. Mouse
@@ -37,7 +45,8 @@ dimensions, centered in the viewport. It does not scale to fill the screen;
 overflow is clipped at the viewport edges.
 
 Each recording's MP4 is requested only when its menu item is first used. Screens
-up to 700 CSS pixels wide, Save-Data connections, and reported 2G connections use the smaller file.
+up to 700 CSS pixels wide, primary touch pointers, Save-Data connections, and
+reported 2G connections use the smaller file, including phones in landscape.
 The selected source stays attached for quick subsequent previews.
 
 | Asset | Dimensions | Frame rate | File size |

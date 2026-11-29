@@ -62,21 +62,82 @@
         let suppressClickUntil = 0;
         let physicsFrame = 0;
         let previousFrameTime = 0;
+        let layoutFrame = 0;
+        let layoutVersion = 0;
+        let lastLayout = null;
+        const compactLayout = matchMedia('(max-width: 700px), (max-height: 760px)');
 
         const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
+        function scheduleBodyLayout() {
+            if (!layoutFrame)
+                layoutFrame = requestAnimationFrame(() => {
+                    layoutFrame = 0;
+                    void initializeBodies();
+                });
+        }
+
         async function initializeBodies() {
+            const version = ++layoutVersion;
             const items = Array.from(menu.children).filter(item => item.localName === 'op-com');
             await Promise.all(items.map(item => item.ready));
+            if (version !== layoutVersion || items.some(item => item.parentElement !== menu))
+                return;
+            const compact = compactLayout.matches;
+            const desiredColumns = compact
+                ? parseInt(getComputedStyle(menu).getPropertyValue('--menu-columns'), 10) || 2 : 0;
+            if (lastLayout && lastLayout.compact === compact && lastLayout.columns === desiredColumns &&
+                lastLayout.width === menu.clientWidth && lastLayout.height === menu.clientHeight &&
+                bodies.length === items.length && bodies.every((body, index) => body.item === items[index]))
+                return;
+            cancelAnimationFrame(physicsFrame);
+            physicsFrame = previousFrameTime = 0;
+            if (activeDrag) {
+                const drag = activeDrag;
+                activeDrag = null;
+                drag.body.item.classList.remove('is-dragging');
+                if (drag.body.item.hasPointerCapture(drag.pointerId))
+                    drag.body.item.releasePointerCapture(drag.pointerId);
+                if (drag.moved)
+                    suppressClickUntil = performance.now() + 350;
+            }
+            bodies = [];
             for (const item of items) {
                 item.style.transform = '';
                 item.style.position = '';
                 item.style.zIndex = '';
                 item.style.willChange = 'transform';
             }
+            let measuredWidth = 0;
+            let measuredHeight = 0;
+            if (compact) {
+                menu.style.minHeight = '';
+                const columns = Math.min(desiredColumns, Math.max(1, items.length));
+                const rows = Math.max(1, Math.ceil(items.length / columns));
+                menu.style.setProperty('--menu-layout-columns', columns);
+                menu.style.setProperty('--menu-layout-rows', rows);
+                await new Promise(resolve => requestAnimationFrame(resolve));
+                if (version !== layoutVersion)
+                    return;
+                const gap = parseFloat(getComputedStyle(menu).columnGap) || 0;
+                measuredWidth = menu.clientWidth;
+                measuredHeight = menu.clientHeight;
+                const size = Math.max(44, Math.floor(Math.min(170,
+                    (measuredWidth - gap * (columns - 1)) / columns,
+                    (measuredHeight - gap * (rows - 1)) / rows)));
+                menu.style.setProperty('--menu-item-size', size + 'px');
+            }
             await new Promise(resolve => requestAnimationFrame(resolve));
-            arenaHeight = Math.max(arenaHeight, menu.clientHeight);
-            menu.style.minHeight = arenaHeight + 'px';
+            if (version !== layoutVersion)
+                return;
+            if (compact && (menu.clientWidth !== measuredWidth || menu.clientHeight !== measuredHeight)) {
+                scheduleBodyLayout();
+                return;
+            }
+            if (!compact) {
+                arenaHeight = Math.max(arenaHeight, menu.clientHeight);
+                menu.style.minHeight = arenaHeight + 'px';
+            }
             const arena = menu.getBoundingClientRect();
             const width = menu.clientWidth;
             const height = menu.clientHeight;
@@ -99,6 +160,7 @@
             });
             for (const body of bodies)
                 renderBody(body);
+            lastLayout = { compact, columns: desiredColumns, width, height };
         }
 
         function renderBody(body) {
@@ -214,6 +276,7 @@
             const body = bodies.find(candidate => candidate.item === item);
             if (!body)
                 return;
+            suppressClickUntil = 0;
             const arena = menu.getBoundingClientRect();
             activeDrag = {
                 body,
@@ -279,7 +342,7 @@
         });
 
         menu.addEventListener('click', async event => {
-            if (performance.now() < suppressClickUntil) {
+            if (event.detail > 0 && performance.now() < suppressClickUntil) {
                 event.preventDefault();
                 return;
             }
@@ -319,6 +382,12 @@
             await initializeBodies();
         });
 
+        const layoutObserver = new ResizeObserver(scheduleBodyLayout);
+        layoutObserver.observe(menu);
+        window.addEventListener('resize', scheduleBodyLayout);
+        window.visualViewport?.addEventListener('resize', scheduleBodyLayout);
+        window.addEventListener('pageshow', scheduleBodyLayout);
+        document.fonts.ready.then(scheduleBodyLayout);
         await initializeBodies();
     </script>
     <style>
@@ -433,14 +502,17 @@
 
         html,
         body {
-            min-height: 100%;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            overscroll-behavior: none;
+            touch-action: pinch-zoom;
             background: #888888;
         }
 
         body {
-            
-            min-height: 100vh;
-            min-height: 100svh;
+            position: fixed;
+            inset: 0;
             background-color: var(--ophtml-color-prm, #888888);
         }
 
@@ -476,8 +548,171 @@
         }
 
         #app-shell {
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            height: 100dvh;
+            box-sizing: border-box;
             z-index: 1;
             background: transparent;
+        }
+
+        @media (max-width: 700px), (max-height: 760px) {
+            #app-shell {
+                display: grid;
+                grid-template-columns: minmax(0, 1fr);
+                grid-template-rows: auto auto minmax(0, 1fr);
+                justify-items: center;
+                align-items: stretch;
+                gap: 6px;
+                padding: max(12px, env(safe-area-inset-top, 0px))
+                    max(12px, env(safe-area-inset-right, 0px))
+                    max(12px, env(safe-area-inset-bottom, 0px))
+                    max(12px, env(safe-area-inset-left, 0px));
+            }
+
+            #app-heading {
+                grid-row: 1;
+                width: 100%;
+                min-width: 0;
+                box-sizing: border-box;
+                padding-inline: 30px;
+                font-size: clamp(18px, 5.2vw, 26px);
+                line-height: 1.2;
+                text-align: center;
+                overflow-wrap: anywhere;
+            }
+
+            #app-subtitle {
+                grid-row: 2;
+                max-width: 100%;
+                font-size: clamp(10px, 2.8vw, 13px);
+                line-height: 1.4;
+                text-align: center;
+            }
+
+            #menu-panel {
+                grid-row: 3;
+                display: grid;
+                grid-template-columns: minmax(0, 1fr);
+                grid-template-rows: auto minmax(0, 1fr) auto;
+                width: 100%;
+                max-width: 720px;
+                min-height: 0;
+                margin: 0;
+                gap: 8px;
+            }
+
+            #menu-title {
+                grid-row: 1;
+                font-size: clamp(14px, 4vw, 20px);
+                line-height: 1.2;
+                text-align: center;
+            }
+
+            #menu-items {
+                --menu-columns: 2;
+                grid-row: 2;
+                display: grid;
+                grid-template-columns: repeat(var(--menu-layout-columns, 2), minmax(0, 1fr));
+                grid-template-rows: repeat(var(--menu-layout-rows, 3), minmax(0, 1fr));
+                gap: clamp(8px, 2vmin, 14px);
+                justify-items: center;
+                align-items: center;
+                align-content: stretch;
+                width: 100%;
+                height: 100%;
+                min-height: 0 !important;
+            }
+
+            #menu-items > op-com,
+            #menu-items .menu-item-disc {
+                width: var(--menu-item-size, 120px);
+                height: var(--menu-item-size, 120px);
+                min-width: 0;
+                min-height: 0;
+                margin: 0;
+            }
+
+            #menu-items .menu-item-surface {
+                margin: 2px;
+                grid-template-columns: minmax(0, 1fr);
+            }
+
+            #menu-items .menu-item-label {
+                width: 84%;
+                max-width: 84%;
+                font-size: clamp(11px, calc(var(--menu-item-size, 120px) * 0.1), 16px);
+                line-height: 1.2;
+                overflow-wrap: anywhere;
+            }
+
+            #menu-items .menu-item-label h5 {
+                font-size: max(9px, 0.8em);
+                line-height: 1.25;
+            }
+
+            #menu-back {
+                grid-row: 3;
+                justify-self: center;
+                align-self: center;
+                width: 44px;
+                height: 44px;
+                min-width: 44px;
+                min-height: 44px;
+                margin: 0;
+            }
+
+            #brand-mark {
+                top: max(8px, env(safe-area-inset-top, 0px));
+                left: max(8px, env(safe-area-inset-left, 0px));
+                display: grid;
+                place-items: center;
+                align-content: center;
+                justify-content: center;
+                width: 32px;
+                height: 32px;
+                overflow: hidden;
+                background: transparent;
+            }
+
+            #brand-mark svg {
+                width: 48px;
+                height: 48px;
+            }
+        }
+
+        @media (max-width: 700px) and (orientation: landscape),
+            (max-height: 760px) and (orientation: landscape) {
+            #menu-items {
+                --menu-columns: 3;
+            }
+        }
+
+        @media (max-height: 380px) and (orientation: landscape) {
+            #app-shell {
+                gap: 4px;
+                padding: max(8px, env(safe-area-inset-top, 0px))
+                    max(8px, env(safe-area-inset-right, 0px))
+                    max(8px, env(safe-area-inset-bottom, 0px))
+                    max(8px, env(safe-area-inset-left, 0px));
+            }
+
+            #app-heading {
+                font-size: 18px;
+            }
+
+            #app-subtitle {
+                display: none;
+            }
+
+            #menu-panel {
+                gap: 6px;
+            }
+
+            #menu-title {
+                font-size: 14px;
+            }
         }
 
         #menu-items > op-com[role="button"]:focus-visible {
@@ -536,10 +771,10 @@
     </div>
     <op-animation key="fadeIn">
         <div id="app-shell" class="fixed  f cprm c-tsec w-p100 h-p100 f-center f-c">
-            <h1 class="c-ttext">RUDAN GAME STUDIO LLC</h1>
-            <h3>AI based game development. </h3>
+            <h1 id="app-heading" class="c-ttext">RUDAN GAME STUDIO LLC</h1>
+            <h3 id="app-subtitle">AI based game development. </h3>
 
-            <div class="w-mx-10 mt-015 f f-c">
+            <div id="menu-panel" class="w-mx-10 mt-015 f f-c">
                 <h2 id="menu-title" class="c-ttext" hidden></h2>
                 <div id="menu-items" class="w-p100 f f-r f-w f-at f-ct f-js">
 
@@ -573,7 +808,7 @@
         </div>
     </op-animation>
 
-    <div class="fixed  f cprm c-tsec l-005 t-005 w-01 h-01 f f-at f-ct f-c f-jb">
+    <div id="brand-mark" class="fixed  f cprm c-tsec l-005 t-005 w-01 h-01 f f-at f-ct f-c f-jb">
 
         <svg class="w-02" width="297mm" height="297mm" viewBox="0 0 297 297" version="1.1" id="svg1"
             xml:space="preserve" xmlns="http://www.w3.org/2000/svg" xmlns:svg="http://www.w3.org/2000/svg">
