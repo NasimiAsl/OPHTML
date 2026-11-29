@@ -259,7 +259,7 @@ test('wave controls work after submenu navigation and respect motion preferences
     await expectPaused();
 });
 
-for (const section of ['studio', 'store']) {
+for (const section of ['server', 'store']) {
 test(section + ' black video pixels leave the page unchanged while light details remain visible', async () => {
     await openMenu();
     await page.locator('#' + section + '-item').click();
@@ -362,17 +362,17 @@ test('vertical pointer movement scrubs slowly in both directions and leaving can
     await expectMidpoint();
 });
 
-test('scrub animation presents continuous decoded frames forward and backward', async () => {
+test('OP Server scrub animation presents continuous decoded frames forward and backward', async () => {
     await openMenu();
-    const item = page.locator('#studio-item');
+    const item = page.locator('#server-item');
     await item.hover();
-    await expectMidpoint();
+    await expectMidpoint('server');
     const box = await item.boundingBox();
     const x = box.x + box.width / 2;
     const y = box.y + box.height / 2;
 
     async function sampleMovement(nextY, direction) {
-        const start = await page.locator('#studio-video').evaluate(video => {
+        const start = await page.locator('#server-video').evaluate(video => {
             window.scrubPresentationTimes = [];
             const record = (now, frame) => {
                 window.scrubPresentationTimes.push(frame.mediaTime);
@@ -383,7 +383,7 @@ test('scrub animation presents continuous decoded frames forward and backward', 
         });
         await page.mouse.move(x, nextY);
         await page.waitForTimeout(1100);
-        const frames = await page.locator('#studio-video').evaluate(video => {
+        const frames = await page.locator('#server-video').evaluate(video => {
             video.cancelVideoFrameCallback(window.scrubPresentationCallback);
             return window.scrubPresentationTimes;
         });
@@ -395,9 +395,9 @@ test('scrub animation presents continuous decoded frames forward and backward', 
 
     const forward = await sampleMovement(y + 80, 1);
     const reverse = await sampleMovement(y - 80, -1);
-    console.log(`Studio decoded frames over 1.1s: forward=${forward}, reverse=${reverse}`);
+    console.log(`OP Server decoded frames over 1.1s: forward=${forward}, reverse=${reverse}`);
     await page.mouse.move(0, 0);
-    await expectPaused();
+    await expectPaused('server');
 });
 
 test('opening Studio keeps playback active until Back', async () => {
@@ -411,6 +411,56 @@ test('opening Studio keeps playback active until Back', async () => {
     await expectPaused();
     assert.equal(await page.locator('#studio-item').getAttribute('aria-expanded'), 'false');
     assert.equal(await page.locator('#menu-items > op-com').count(), 6);
+});
+
+test('Studio randomly chooses either original recording and keeps the choice through playback', async () => {
+    await page.addInitScript(() => { Math.random = () => 0.01; });
+    await openMenu();
+    assert.equal(mediaRequests.length, 0);
+    for (const [random, name] of [[0.01, 'studio1.mp4'], [0.99, 'studio2.mp4']]) {
+        await page.evaluate(value => { Math.random = () => value; }, random);
+        await page.locator('#studio-item').hover();
+        await expectMidpoint();
+        assert.equal(await page.locator('#studio-video').getAttribute('src'), './files/' + name);
+        // A changed random value must not replace a preview when it starts playing.
+        await page.evaluate(value => { Math.random = () => value; }, 1 - random);
+        await page.locator('#studio-item').click();
+        await expectPlaying();
+        assert.equal(await page.locator('#studio-video').getAttribute('src'), './files/' + name);
+        assert.deepEqual(await page.locator('#studio-video').evaluate(video =>
+            [video.videoWidth, video.videoHeight, video.muted]), [1280, 720, true]);
+        await page.locator('#menu-back').click();
+        await expectPaused();
+    }
+    assert.ok(mediaRequests.some(request => request.path.endsWith('/studio1.mp4')));
+    assert.ok(mediaRequests.some(request => request.path.endsWith('/studio2.mp4')));
+    assert.ok(mediaRequests.every(request => /\/studio[12]\.mp4$/.test(request.path)));
+});
+
+test('OP Server uses the previous Studio recording and hands previews between all sections', async () => {
+    await openMenu();
+    assert.equal(await page.locator('#server-video').getAttribute('src'), null);
+    await page.locator('#server-item').hover();
+    await expectMidpoint('server');
+    assert.equal(await page.locator('#server-video').getAttribute('src'), './files/OSserver.mp4');
+    await page.locator('#server-item').focus();
+    await page.keyboard.press('Enter');
+    await page.mouse.move(0, 0);
+    await expectPlaying('server');
+    assert.equal(await page.locator('#menu-title').textContent(), 'OP - SERVER');
+    assert.equal(await page.locator('#menu-items > op-com').count(), 6);
+    for (const section of ['studio', 'store']) {
+        await page.locator('#' + section + '-item').hover();
+        await expectMidpoint(section);
+        await expectPaused('server');
+        assert.equal(await page.locator('video').evaluateAll(videos => videos.filter(video => !video.paused).length), 0);
+        await page.mouse.move(0, 0);
+        await expectPlaying('server');
+        await expectPaused(section);
+    }
+    await page.locator('#menu-back').click();
+    await expectPaused('server');
+    assert.equal(await page.locator('#server-item').getAttribute('aria-expanded'), 'false');
 });
 
 test('keyboard activation opens Studio and hidden-page state pauses and resumes playback', async () => {
@@ -431,17 +481,18 @@ test('keyboard activation opens Studio and hidden-page state pauses and resumes 
     await expectPlaying();
 });
 
-test('mobile tap opens Studio with the smaller video', async () => {
+test('mobile tap opens Studio with an original recording', async () => {
     await context.close();
     context = await browser.newContext({ viewport: { width: 390, height: 844 },
         isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
     page = await context.newPage();
+    await page.addInitScript(() => { Math.random = () => 0.99; });
     await openMenu();
     assert.equal(mediaRequests.length, 0);
     await page.locator('#studio-item').tap();
     await expectPlaying();
-    assert.equal(await page.locator('#studio-video').evaluate(video => video.videoWidth), 768);
-    assert.ok(mediaRequests.every(request => request.path.endsWith('studio-mobile.mp4')));
+    assert.equal(await page.locator('#studio-video').evaluate(video => video.videoWidth), 1280);
+    assert.ok(mediaRequests.every(request => request.path.endsWith('/studio2.mp4')));
     await page.screenshot({ path: '/tmp/ophtml-studio-mobile.png' });
     await page.locator('#menu-back').tap();
     await expectPaused();
@@ -463,8 +514,8 @@ test('quick hover leave and reentry during loading recovers without uncaught err
     assert.deepEqual(errors, []);
 });
 
-test('fast-start files stream before full download on a throttled connection', async () => {
-    for (const name of ['studio.mp4', 'studio-mobile.mp4']) {
+test('OP Server fast-start files stream before full download on a throttled connection', async () => {
+    for (const name of ['OSserver.mp4', 'OSserver-mobile.mp4']) {
         const bytes = await readFile(new URL('../deploy/files/' + name, import.meta.url));
         assert.ok(bytes.indexOf('moov') > 0 && bytes.indexOf('moov') < bytes.indexOf('mdat'));
     }
@@ -473,9 +524,9 @@ test('fast-start files stream before full download on a throttled connection', a
     await session.send('Network.enable');
     await session.send('Network.emulateNetworkConditions', { offline: false, latency: 100,
         downloadThroughput: 190000, uploadThroughput: 100000, connectionType: 'cellular3g' });
-    await page.locator('#studio-item').click();
-    await expectPlaying();
-    const buffer = await page.locator('#studio-video').evaluate(video =>
+    await page.locator('#server-item').click();
+    await expectPlaying('server');
+    const buffer = await page.locator('#server-video').evaluate(video =>
         ({ end: video.buffered.end(0), duration: video.duration }));
     assert.ok(buffer.end < buffer.duration, 'playback starts before the whole file is buffered');
     assert.ok(mediaRequests.some(request => request.range?.startsWith('bytes=')));
@@ -623,7 +674,7 @@ for (const viewport of [
     { width: 390, height: 844 }, { width: 430, height: 932 },
     { width: 844, height: 390 }, { width: 568, height: 320 },
 ]) {
-    test(`mobile ${viewport.width}x${viewport.height} fits both sections and prevents body scrolling`, async () => {
+    test(`mobile ${viewport.width}x${viewport.height} fits all video sections and prevents body scrolling`, async () => {
         await openMobile(viewport);
         await page.evaluate(() => {
             window.mobileInputTrace = [];
@@ -646,7 +697,7 @@ for (const viewport of [
         await page.evaluate(() => scrollTo(100, 400));
         assert.deepEqual(await page.evaluate(() => [scrollX, scrollY]), [0, 0]);
         await expectCompactLayout();
-        for (const section of ['store', 'studio']) {
+        for (const section of ['store', 'server', 'studio']) {
             await page.locator('#' + section + '-item').tap();
             await expectPlaying(section);
             await expectCompactLayout();
@@ -656,7 +707,7 @@ for (const viewport of [
             await expectPaused(section);
             await expectCompactLayout();
         }
-        assert.ok(mediaRequests.every(request => request.path.endsWith('-mobile.mp4')));
+        assert.ok(mediaRequests.every(request => /(?:-mobile|studio[12])\.mp4$/.test(request.path)));
         await page.screenshot({ path: `/tmp/ophtml-responsive-${viewport.width}x${viewport.height}.png` });
     });
 }

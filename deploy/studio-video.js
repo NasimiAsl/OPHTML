@@ -11,6 +11,8 @@ export function setupMenuVideo(video, trigger, backdrop, { onPreviewChange = () 
     let scrubFrame = 0;
     let previousScrubTime = 0;
     let lastSeekTime = 0;
+    let needsSource = true;
+    const sources = video.dataset.sources?.trim().split(/\s+/).filter(Boolean) || [];
 
     const secondsPerPixel = 0.012;
     const scrubSpeed = 0.6;
@@ -89,21 +91,29 @@ export function setupMenuVideo(video, trigger, backdrop, { onPreviewChange = () 
 
     function syncPlayback() {
         if (!shouldShow()) {
+            if (!hovered && !active)
+                needsSource = true;
             stopScrubbing();
             hide();
             video.pause();
             return;
         }
 
-        // Keep both variants off the network until this menu item is first used.
-        if (!video.hasAttribute('src')) {
+        // Load only the chosen recording when the item is first shown.
+        if (!video.hasAttribute('src') || (sources.length && needsSource)) {
             const connection = navigator.connection;
             const useSmallVideo = matchMedia('(max-width: 700px)').matches ||
                 matchMedia('(pointer: coarse)').matches ||
                 connection?.saveData || /^(slow-)?2g$/.test(connection?.effectiveType);
-            video.preload = 'metadata';
-            video.src = useSmallVideo ? video.dataset.mobileSrc : video.dataset.src;
-            video.load();
+            const source = sources.length ? sources[Math.floor(Math.random() * sources.length)]
+                : (useSmallVideo ? video.dataset.mobileSrc : null) || video.dataset.src;
+            needsSource = false;
+            needsMidpoint = true;
+            if (video.getAttribute('src') !== source) {
+                video.preload = 'metadata';
+                video.src = source;
+                video.load();
+            }
         }
 
         seekMidpoint();

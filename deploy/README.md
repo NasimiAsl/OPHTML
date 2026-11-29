@@ -24,7 +24,7 @@ motion between updates. Waves fade in and out over 650ms. White labels enlarge
 by 12%. Wave animation pauses when an item is no longer hovered or focused, and
 stays static when reduced motion is requested.
 
-Hovering Studio or Store shows a paused frame from that recording's midpoint.
+Hovering Studio, OP Server, or Store shows a paused frame from that recording's midpoint.
 Vertical pointer movement smoothly scrubs forward when moving down and backward when
 moving up, at up to 0.6× normal speed. Each 100 pixels moves the target by 1.2
 seconds; the preview settles at that target and remains paused. Each new hover
@@ -33,9 +33,15 @@ Acceleration, direction changes, and stopping ease smoothly. The animation clock
 continues while a frame decodes, and only the latest frame is requested once the
 decoder is available, avoiding a queue of stale seeks.
 
+Studio randomly chooses `studio1.mp4` or `studio2.mp4` on each new visit. The
+chosen recording stays the same from hover into playback and while playback is
+paused or resumed. Both supplied files are used as-is on desktop and mobile,
+without re-encoding. OP Server uses the previous Studio recording, now named
+`OSserver.mp4`, with its existing smaller variant named `OSserver-mobile.mp4`.
+
 Clicking, tapping, or pressing Enter/Space selects an item and starts muted,
-looping playback. Studio opens its games submenu; Store keeps the main menu
-available while its recording plays. Back stops the selection and returns home.
+looping playback. Studio opens its games submenu; OP Server and Store keep the
+main menu available while their recordings play. Back stops the selection and returns home.
 Previewing another item temporarily pauses the selected recording; leaving that
 preview resumes the selection. Only one video runs at a time. Hidden pages pause
 playback and resume the selected video when visible. Each video uses grayscale
@@ -46,24 +52,28 @@ contain an alpha channel. It displays at the selected file's native pixel
 dimensions, centered in the viewport. It does not scale to fill the screen;
 overflow is clipped at the viewport edges.
 
-Each recording's MP4 is requested only when its menu item is first used. Screens
-up to 700 CSS pixels wide, primary touch pointers, Save-Data connections, and
-reported 2G connections use the smaller file, including phones in landscape.
-The selected source stays attached for quick subsequent previews.
+Only the recording chosen for the current menu item is requested when it is
+first shown. For OP Server and Store, screens up to 700 CSS pixels wide, primary
+touch pointers, Save-Data connections, and reported 2G connections use the
+smaller file, including phones in landscape. These sources stay attached for
+quick subsequent previews. Studio uses its two original recordings on all devices.
 
 | Asset | Dimensions | Frame rate | File size |
 | --- | --- | --- | --- |
-| `files/studio.mp4` | 1280 × 984 | 60 fps | 2,476,973 bytes |
-| `files/studio-mobile.mp4` | 768 × 590 | 60 fps | 1,343,047 bytes |
+| `files/studio1.mp4` | 1280 × 720 | 24 fps | 5,172,269 bytes |
+| `files/studio2.mp4` | 1280 × 720 | 24 fps | 5,490,400 bytes |
+| `files/OSserver.mp4` | 1280 × 984 | 60 fps | 2,476,973 bytes |
+| `files/OSserver-mobile.mp4` | 768 × 590 | 60 fps | 1,343,047 bytes |
 | `files/store.mp4` | 1280 × 936 | 60 fps | 2,487,828 bytes |
 | `files/store-mobile.mp4` | 768 × 562 | 60 fps | 1,069,508 bytes |
 
-All four files contain H.264 video without audio, with a keyframe every 0.2 seconds
+The four OP Server and Store variants contain H.264 video without audio, with a keyframe every 0.2 seconds
 and the MP4 metadata before the media payload (`+faststart`). The short keyframe
 interval, single reference frame, and absence of B-frames reduce the work needed
 for forward/backward seeking. The 60 fps sources allow smoother slow movement.
-The source recordings are stored at `files/studio.mov` and `files/Store.mov`.
-The page only requests the optimized MP4 files.
+Their source recordings are stored at `files/studio.mov` (now OP Server) and
+`files/Store.mov`. The page requests MP4 files; all playback is muted, including
+the audio tracks present in the two original Studio clips.
 
 The static host should serve MP4s as `video/mp4` and support byte ranges with
 `206 Partial Content`, `Content-Range`, and `Accept-Ranges: bytes`. This allows
@@ -77,13 +87,13 @@ ffmpeg -i input.mov -map 0:v:0 -an -map_metadata -1 \
   -vf 'fps=60,scale=1280:-2:flags=lanczos' \
   -c:v libx264 -preset slow -tune fastdecode -crf 30 -maxrate 1200k -bufsize 1200k \
   -bf 0 -refs 1 -pix_fmt yuv420p -profile:v main -level 4.2 \
-  -g 12 -keyint_min 12 -sc_threshold 0 -movflags +faststart deploy/files/studio.mp4
+  -g 12 -keyint_min 12 -sc_threshold 0 -movflags +faststart deploy/files/OSserver.mp4
 
 ffmpeg -i input.mov -map 0:v:0 -an -map_metadata -1 \
   -vf 'fps=60,scale=768:-2:flags=lanczos' \
   -c:v libx264 -preset slow -tune fastdecode -crf 31 -maxrate 650k -bufsize 650k \
   -bf 0 -refs 1 -pix_fmt yuv420p -profile:v main -level 3.1 \
-  -g 12 -keyint_min 12 -sc_threshold 0 -movflags +faststart deploy/files/studio-mobile.mp4
+  -g 12 -keyint_min 12 -sc_threshold 0 -movflags +faststart deploy/files/OSserver-mobile.mp4
 ```
 
 For Store, use `deploy/files/Store.mov` as input with the same encoding settings,
@@ -98,7 +108,8 @@ node --test --test-timeout=60000 tests/studio.browser.test.mjs
 
 The tests cover paused midpoint previews, slow forward/backward scrubbing,
 decoded frame cadence in both directions, wave fading and mouse response,
-motion preferences, appearance, black-background blending, Store/Studio handoffs,
+motion preferences, appearance, black-background blending, random Studio source
+selection, handoffs between Studio, OP Server, and Store,
 actual desktop/mobile playback, lazy loading, submenu behavior, keyboard activation, simulated page
 visibility, interrupted startup, and playback before full download on a throttled
 connection. Screenshots go to the system temporary directory.

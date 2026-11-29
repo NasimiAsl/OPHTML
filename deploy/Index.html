@@ -32,7 +32,7 @@
                 video.setSuspended(Boolean(visibleSection && section !== visibleSection));
         }
 
-        for (const section of ['studio', 'store']) {
+        for (const section of ['studio', 'store', 'server']) {
             const video = setupMenuVideo(
                 document.querySelector('#' + section + '-video'),
                 menu.querySelector('[data-menu="' + section + '"]'),
@@ -355,11 +355,11 @@
                 return;
 
             selectVideo(section);
-            title.textContent = section.toUpperCase();
+            title.textContent = section === 'server' ? 'OP - SERVER' : section.toUpperCase();
             title.hidden = false;
             back.hidden = false;
             menuWaves.reset();
-            if (section === 'store')
+            if (section !== 'studio')
                 return;
 
             homeItems = Array.from(menu.children);
@@ -765,11 +765,15 @@
 
 <body>
     <div id="studio-background" class="menu-video-background" aria-hidden="true">
-        <video id="studio-video" class="menu-background-video" data-src="./files/studio.mp4" data-mobile-src="./files/studio-mobile.mp4"
+        <video id="studio-video" class="menu-background-video" data-sources="./files/studio1.mp4 ./files/studio2.mp4"
             preload="none" muted loop playsinline disablepictureinpicture tabindex="-1"></video>
     </div>
     <div id="store-background" class="menu-video-background" aria-hidden="true">
         <video id="store-video" class="menu-background-video" data-src="./files/store.mp4" data-mobile-src="./files/store-mobile.mp4"
+            preload="none" muted loop playsinline disablepictureinpicture tabindex="-1"></video>
+    </div>
+    <div id="server-background" class="menu-video-background" aria-hidden="true">
+        <video id="server-video" class="menu-background-video" data-src="./files/OSserver.mp4" data-mobile-src="./files/OSserver-mobile.mp4"
             preload="none" muted loop playsinline disablepictureinpicture tabindex="-1"></video>
     </div>
     <op-animation key="fadeIn">
@@ -793,7 +797,8 @@
                     role="button" tabindex="0" aria-expanded="false">
                     STORE
                 </op-com>
-                <op-com path="item" data="{progress:'35%'}">
+                <op-com id="server-item" path="item" data="{progress:'35%'}" data-menu="server"
+                    role="button" tabindex="0" aria-expanded="false">
                     OP - SERVER <br /> <h5>GAME BASE</h5>
                 </op-com>
                 <op-com path="item" data="{progress:'15%'}">
