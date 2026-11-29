@@ -69,26 +69,26 @@ async function openMenu() {
     await page.waitForFunction(() => document.querySelector('#studio-item')?.style.transform);
 }
 
-async function expectPlaying() {
-    await page.waitForFunction(() => {
-        const video = document.querySelector('#studio-video');
+async function expectPlaying(section = 'studio') {
+    await page.waitForFunction(section => {
+        const video = document.querySelector('#' + section + '-video');
         return !video.paused && video.currentTime > 0 &&
-            document.querySelector('#studio-background').classList.contains('is-visible');
-    });
+            document.querySelector('#' + section + '-background').classList.contains('is-visible');
+    }, section);
 }
 
-async function expectPaused() {
-    await page.waitForFunction(() => document.querySelector('#studio-video').paused &&
-        !document.querySelector('#studio-background').classList.contains('is-visible'));
+async function expectPaused(section = 'studio') {
+    await page.waitForFunction(section => document.querySelector('#' + section + '-video').paused &&
+        !document.querySelector('#' + section + '-background').classList.contains('is-visible'), section);
 }
 
-async function expectMidpoint() {
-    await page.waitForFunction(() => {
-        const video = document.querySelector('#studio-video');
+async function expectMidpoint(section = 'studio') {
+    await page.waitForFunction(section => {
+        const video = document.querySelector('#' + section + '-video');
         return video.paused && !video.seeking && video.readyState >= 2 &&
             Math.abs(video.currentTime - video.duration / 2) < 0.05 &&
-            document.querySelector('#studio-background').classList.contains('is-visible');
-    });
+            document.querySelector('#' + section + '-background').classList.contains('is-visible');
+    }, section);
 }
 
 test('Studio hover lazily loads a paused midpoint with the requested appearance', async () => {
@@ -190,16 +190,17 @@ test('wave controls work after submenu navigation and respect motion preferences
     await expectPaused();
 });
 
-test('black video pixels leave the page unchanged while light details remain visible', async () => {
+for (const section of ['studio', 'store']) {
+test(section + ' black video pixels leave the page unchanged while light details remain visible', async () => {
     await openMenu();
-    await page.locator('#studio-item').click();
-    await expectPlaying();
-    await page.locator('#studio-video').evaluate(video => video.pause());
-    await page.waitForFunction(() => !document.querySelector('#studio-video').seeking);
+    await page.locator('#' + section + '-item').click();
+    await expectPlaying(section);
+    await page.locator('#' + section + '-video').evaluate(video => video.pause());
+    await page.waitForFunction(section => !document.querySelector('#' + section + '-video').seeking, section);
     await page.addStyleTag({ content: '#app-shell, body > .fixed { visibility: hidden; }' +
-        '#studio-background { transition: none !important; }' });
+        '.menu-video-background { transition: none !important; }' });
 
-    const points = await page.locator('#studio-video').evaluate(video => {
+    const points = await page.locator('#' + section + '-video').evaluate(video => {
         const canvas = document.createElement('canvas');
         canvas.width = video.videoWidth;
         canvas.height = video.videoHeight;
@@ -241,12 +242,12 @@ test('black video pixels leave the page unchanged while light details remain vis
     }
 
     for (const color of ['rgb(32, 55, 81)', 'rgb(110, 45, 20)']) {
-        await page.evaluate(color => {
+        await page.evaluate(({ color, section }) => {
             document.body.style.background = color;
-            document.querySelector('#studio-background').style.visibility = 'hidden';
-        }, color);
+            document.querySelector('#' + section + '-background').style.visibility = 'hidden';
+        }, { color, section });
         const baseline = await renderedColors();
-        await page.locator('#studio-background').evaluate(backdrop => backdrop.style.visibility = 'visible');
+        await page.locator('#' + section + '-background').evaluate(backdrop => backdrop.style.visibility = 'visible');
         const composite = await renderedColors();
         assert.ok(composite.black.every((channel, index) => Math.abs(channel - baseline.black[index]) <= 1),
             'black contributes no visible tint to the background');
@@ -254,6 +255,7 @@ test('black video pixels leave the page unchanged while light details remain vis
             'light details remain visible above the page');
     }
 });
+}
 
 test('vertical pointer movement scrubs slowly in both directions and leaving cancels it', async () => {
     await openMenu();
@@ -408,4 +410,141 @@ test('fast-start files stream before full download on a throttled connection', a
         ({ end: video.buffered.end(0), duration: video.duration }));
     assert.ok(buffer.end < buffer.duration, 'playback starts before the whole file is buffered');
     assert.ok(mediaRequests.some(request => request.range?.startsWith('bytes=')));
+});
+
+test('Store lazily previews its midpoint at native size and scrubs in both directions', async () => {
+    await openMenu();
+    assert.equal(await page.locator('#store-video').getAttribute('src'), null);
+    assert.equal(mediaRequests.length, 0);
+    const item = page.locator('#store-item');
+    await item.hover();
+    await expectMidpoint('store');
+    const preview = await page.locator('#store-video').evaluate(video => {
+        const rect = video.getBoundingClientRect(), style = getComputedStyle(video);
+        return { width: rect.width, height: rect.height, nativeWidth: video.videoWidth,
+            nativeHeight: video.videoHeight, centered: rect.x + rect.width / 2 === innerWidth / 2 &&
+                rect.y + rect.height / 2 === innerHeight / 2,
+            opacity: style.opacity, filter: style.filter, time: video.currentTime,
+            muted: video.muted, loop: video.loop, inline: video.playsInline };
+    });
+    assert.equal(preview.nativeWidth, 1280);
+    assert.equal(preview.width, preview.nativeWidth);
+    assert.equal(preview.height, preview.nativeHeight);
+    assert.equal(preview.centered, true);
+    assert.equal(preview.opacity, '0.15');
+    assert.equal(preview.filter, 'grayscale(1) contrast(1.2)');
+    assert.ok(preview.muted && preview.loop && preview.inline);
+    assert.ok(mediaRequests.every(request => request.path.endsWith('/store.mp4')));
+    assert.equal(await page.locator('#studio-video').getAttribute('src'), null);
+    await page.waitForTimeout(200);
+    assert.equal(await page.locator('#store-video').evaluate(video => video.currentTime), preview.time);
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('#store-background')).opacity === '1');
+    await page.screenshot({ path: '/tmp/ophtml-store-desktop.png' });
+    const box = await item.boundingBox(), x = box.x + box.width / 2, y = box.y + box.height / 2;
+    await page.mouse.move(x, y + 50);
+    await page.waitForFunction(time => {
+        const video = document.querySelector('#store-video');
+        return video.paused && !video.seeking && video.currentTime > time + 0.4;
+    }, preview.time);
+    const forward = await page.locator('#store-video').evaluate(video => video.currentTime);
+    await page.mouse.move(x, y);
+    await page.waitForFunction(time => {
+        const video = document.querySelector('#store-video');
+        return video.paused && !video.seeking && video.currentTime < time - 0.2;
+    }, forward);
+    await page.mouse.move(0, 0);
+    await expectPaused('store');
+    await item.hover();
+    await expectMidpoint('store');
+});
+
+test('selecting Store plays its video and hands previews cleanly to Studio', async () => {
+    await openMenu();
+    await page.locator('#store-item').focus();
+    await page.keyboard.press('Enter');
+    await expectPlaying('store');
+    assert.equal(await page.locator('#menu-title').textContent(), 'STORE');
+    assert.equal(await page.locator('#menu-items > op-com').count(), 6);
+    assert.equal(await page.locator('#store-item').getAttribute('aria-expanded'), 'true');
+    await page.locator('#studio-item').hover();
+    await expectMidpoint();
+    await expectPaused('store');
+    await page.mouse.move(0, 0);
+    await expectPlaying('store');
+    await expectPaused();
+    await page.evaluate(() => {
+        Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+        document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await expectPaused('store');
+    await page.evaluate(() => {
+        Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+        document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await expectPlaying('store');
+    await page.locator('#studio-item').click();
+    await expectPlaying();
+    await expectPaused('store');
+    await page.getByText('8 BALL', { exact: true }).waitFor();
+    await page.locator('#menu-back').click();
+    await expectPaused();
+    await expectPaused('store');
+    assert.equal(await page.locator('#menu-items > op-com').count(), 6);
+    assert.equal(await page.locator('#store-item').getAttribute('aria-expanded'), 'false');
+});
+
+test('mobile Store uses its smaller stream and stops on Back', async () => {
+    await context.close();
+    context = await browser.newContext({ viewport: { width: 390, height: 844 },
+        isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+    page = await context.newPage();
+    await openMenu();
+    assert.equal(mediaRequests.length, 0);
+    await page.locator('#store-item').tap();
+    await expectPlaying('store');
+    assert.equal(await page.locator('#store-video').evaluate(video => video.videoWidth), 768);
+    assert.ok(mediaRequests.every(request => request.path.endsWith('store-mobile.mp4')));
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('#store-background')).opacity === '1');
+    await page.screenshot({ path: '/tmp/ophtml-store-mobile.png' });
+    await page.locator('#menu-back').tap();
+    await expectPaused('store');
+});
+
+test('switching away while Store loads cannot reveal a stale preview', async () => {
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    await page.route('**/store.mp4', async route => { await gate; await route.continue(); });
+    await openMenu();
+    try {
+        const loading = page.waitForRequest(request => request.url().endsWith('/store.mp4'));
+        await page.locator('#store-item').hover();
+        await loading;
+        await page.locator('#studio-item').hover();
+        release();
+        await expectMidpoint();
+        await page.waitForFunction(() => document.querySelector('#store-video').readyState >= 1);
+        await expectPaused('store');
+        assert.deepEqual(errors, []);
+    } finally { release(); }
+});
+
+test('Store fast-start streams play before full download on a throttled connection', async () => {
+    for (const name of ['store.mp4', 'store-mobile.mp4']) {
+        const bytes = await readFile(new URL('../deploy/files/' + name, import.meta.url));
+        assert.ok(bytes.indexOf('moov') > 0 && bytes.indexOf('moov') < bytes.indexOf('mdat'));
+    }
+    await openMenu();
+    const session = await context.newCDPSession(page);
+    await session.send('Network.enable');
+    await session.send('Network.emulateNetworkConditions', { offline: false, latency: 100,
+        downloadThroughput: 190000, uploadThroughput: 100000, connectionType: 'cellular3g' });
+    await page.locator('#store-item').click();
+    await expectPlaying('store');
+    const buffer = await page.locator('#store-video').evaluate(video => ({ duration: video.duration,
+        seconds: Array.from({ length: video.buffered.length }, (_, index) =>
+            video.buffered.end(index) - video.buffered.start(index)).reduce((sum, value) => sum + value, 0) }));
+    assert.ok(buffer.seconds < buffer.duration - 0.1, 'Store plays before the complete file is buffered');
+    assert.ok(mediaRequests.some(request => request.path.endsWith('/store.mp4') && request.range?.startsWith('bytes=')));
 });

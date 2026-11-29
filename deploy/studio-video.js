@@ -1,6 +1,7 @@
-export function setupStudioVideo(video, trigger, backdrop) {
+export function setupMenuVideo(video, trigger, backdrop, { onPreviewChange = () => {} } = {}) {
     let hovered = false;
     let active = false;
+    let suspended = false;
     let pendingPlay = null;
     let needsMidpoint = true;
     let pointerY = null;
@@ -19,8 +20,8 @@ export function setupStudioVideo(video, trigger, backdrop) {
     video.muted = true;
     video.defaultMuted = true;
 
-    const shouldShow = () => !document.hidden && (hovered || active);
-    const shouldPlay = () => !document.hidden && active;
+    const shouldShow = () => !document.hidden && !suspended && (hovered || active);
+    const shouldPlay = () => !document.hidden && !suspended && active;
     const hide = () => backdrop.classList.remove('is-visible');
 
     function stopScrubbing() {
@@ -38,14 +39,14 @@ export function setupStudioVideo(video, trigger, backdrop) {
     function scheduleScrub() {
         const moving = Math.abs(targetTime - scrubTime) > 0.001 || Math.abs(scrubVelocity) > 0.001;
         const framePending = !video.seeking && Math.abs(scrubTime - video.currentTime) > 0.001;
-        if (!scrubFrame && hovered && !active && !document.hidden &&
+        if (!scrubFrame && hovered && !active && shouldShow() &&
             !needsMidpoint && (moving || framePending))
             scrubFrame = requestAnimationFrame(scrub);
     }
 
     function scrub(time) {
         scrubFrame = 0;
-        if (!hovered || active || document.hidden) {
+        if (!hovered || active || !shouldShow()) {
             previousScrubTime = 0;
             return;
         }
@@ -94,7 +95,7 @@ export function setupStudioVideo(video, trigger, backdrop) {
             return;
         }
 
-        // Keep both files off the network until Studio is first used.
+        // Keep both variants off the network until this menu item is first used.
         if (!video.hasAttribute('src')) {
             const connection = navigator.connection;
             const useSmallVideo = matchMedia('(max-width: 700px)').matches ||
@@ -139,10 +140,11 @@ export function setupStudioVideo(video, trigger, backdrop) {
         needsMidpoint = true;
         stopScrubbing();
         hide();
+        onPreviewChange(true);
         syncPlayback();
     });
     trigger.addEventListener('pointermove', event => {
-        if (!hovered || active || event.pointerType === 'touch')
+        if (!hovered || active || suspended || event.pointerType === 'touch')
             return;
         const delta = pointerY === null ? 0 : event.clientY - pointerY;
         pointerY = event.clientY;
@@ -155,6 +157,7 @@ export function setupStudioVideo(video, trigger, backdrop) {
     trigger.addEventListener('pointerleave', () => {
         hovered = false;
         pointerY = null;
+        onPreviewChange(false);
         syncPlayback();
     });
     video.addEventListener('loadedmetadata', () => {
@@ -180,12 +183,15 @@ export function setupStudioVideo(video, trigger, backdrop) {
     });
     video.addEventListener('error', hide);
     document.addEventListener('visibilitychange', () => {
-        if (document.hidden)
+        if (document.hidden) {
             hovered = false;
+            onPreviewChange(false);
+        }
         syncPlayback();
     });
     window.addEventListener('pagehide', () => {
         hovered = false;
+        onPreviewChange(false);
         stopScrubbing();
         hide();
         video.pause();
@@ -198,7 +204,17 @@ export function setupStudioVideo(video, trigger, backdrop) {
             hovered = false;
             pointerY = null;
             trigger.setAttribute('aria-expanded', String(active));
+            onPreviewChange(false);
+            syncPlayback();
+        },
+        setSuspended(value) {
+            if (suspended === value)
+                return;
+            suspended = value;
             syncPlayback();
         },
     };
 }
+
+// Preserve the original helper name for existing app imports.
+export { setupMenuVideo as setupStudioVideo };

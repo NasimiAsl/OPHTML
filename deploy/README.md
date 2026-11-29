@@ -1,4 +1,4 @@
-# Studio video
+# Menu videos
 
 Serve the repository over HTTP and open `/deploy/Index.html`. The page imports
 `../dyHTML/ophtml.js`, so keep that relative path available when deploying.
@@ -14,8 +14,8 @@ motion between updates. Waves fade in and out over 650ms. White labels enlarge
 by 12%. Wave animation pauses when an item is no longer hovered or focused, and
 stays static when reduced motion is requested.
 
-Hovering Studio shows a paused frame from the recording's midpoint. Vertical
-pointer movement smoothly scrubs forward when moving down and backward when
+Hovering Studio or Store shows a paused frame from that recording's midpoint.
+Vertical pointer movement smoothly scrubs forward when moving down and backward when
 moving up, at up to 0.6× normal speed. Each 100 pixels moves the target by 1.2
 seconds; the preview settles at that target and remains paused. Each new hover
 resets to the midpoint. Leaving cancels scrubbing and hides the background.
@@ -23,31 +23,36 @@ Acceleration, direction changes, and stopping ease smoothly. The animation clock
 continues while a frame decodes, and only the latest frame is requested once the
 decoder is available, avoiding a queue of stale seeks.
 
-Clicking, tapping, or pressing Enter/Space on Studio starts muted, looping playback
-while its submenu is open. Back stops it. Hidden pages pause playback; an open
-Studio resumes when the page becomes visible. The video fades in over 600ms at 15% opacity
-and grayscale. Screen blending lets the page show through black pixels; a 1.2×
+Clicking, tapping, or pressing Enter/Space selects an item and starts muted,
+looping playback. Studio opens its games submenu; Store keeps the main menu
+available while its recording plays. Back stops the selection and returns home.
+Previewing another item temporarily pauses the selected recording; leaving that
+preview resumes the selection. Only one video runs at a time. Hidden pages pause
+playback and resume the selected video when visible. Each video uses grayscale
+and 15% opacity, with a 600ms fade-in. Screen blending lets the page show through black pixels; a 1.2×
 contrast filter suppresses near-black compression noise while retaining lighter
 details. This is browser compositing; the MP4 files remain unchanged and do not
 contain an alpha channel. It displays at the selected file's native pixel
 dimensions, centered in the viewport. It does not scale to fill the screen;
 overflow is clipped at the viewport edges.
 
-Neither MP4 is requested until Studio is first used. Screens up to 700 CSS pixels
-wide, Save-Data connections, and reported 2G connections use the smaller file.
+Each recording's MP4 is requested only when its menu item is first used. Screens
+up to 700 CSS pixels wide, Save-Data connections, and reported 2G connections use the smaller file.
 The selected source stays attached for quick subsequent previews.
 
 | Asset | Dimensions | Frame rate | File size |
 | --- | --- | --- | --- |
 | `files/studio.mp4` | 1280 × 984 | 60 fps | 2,476,973 bytes |
 | `files/studio-mobile.mp4` | 768 × 590 | 60 fps | 1,343,047 bytes |
+| `files/store.mp4` | 1280 × 936 | 60 fps | 2,487,828 bytes |
+| `files/store-mobile.mp4` | 768 × 562 | 60 fps | 1,069,508 bytes |
 
-Both files contain H.264 video without audio, with a keyframe every 0.2 seconds
+All four files contain H.264 video without audio, with a keyframe every 0.2 seconds
 and the MP4 metadata before the media payload (`+faststart`). The short keyframe
 interval, single reference frame, and absence of B-frames reduce the work needed
 for forward/backward seeking. The 60 fps sources allow smoother slow movement.
-The source recording is stored at `files/studio.mov`. The page only requests the
-optimized MP4 files.
+The source recordings are stored at `files/studio.mov` and `files/Store.mov`.
+The page only requests the optimized MP4 files.
 
 The static host should serve MP4s as `video/mp4` and support byte ranges with
 `206 Partial Content`, `Content-Range`, and `Accept-Ranges: bytes`. This allows
@@ -70,6 +75,9 @@ ffmpeg -i input.mov -map 0:v:0 -an -map_metadata -1 \
   -g 12 -keyint_min 12 -sc_threshold 0 -movflags +faststart deploy/files/studio-mobile.mp4
 ```
 
+For Store, use `deploy/files/Store.mov` as input with the same encoding settings,
+and write the outputs to `deploy/files/store.mp4` and `deploy/files/store-mobile.mp4`.
+
 Run the focused browser checks with an installed Playwright browser, or supply a
 Chrome executable using `OPHTML_BROWSER_PATH`:
 
@@ -79,7 +87,7 @@ node --test --test-timeout=60000 tests/studio.browser.test.mjs
 
 The tests cover paused midpoint previews, slow forward/backward scrubbing,
 decoded frame cadence in both directions, wave fading and mouse response,
-motion preferences, appearance, black-background blending,
+motion preferences, appearance, black-background blending, Store/Studio handoffs,
 actual desktop/mobile playback, lazy loading, submenu behavior, keyboard activation, simulated page
 visibility, interrupted startup, and playback before full download on a throttled
 connection. Screenshots go to the system temporary directory.

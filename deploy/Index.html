@@ -14,7 +14,7 @@
 
     <script type="module">
         import OPHTML from '../dyHTML/ophtml.js';
-        import { setupStudioVideo } from './studio-video.js';
+        import { setupMenuVideo } from './studio-video.js';
         import { setupMenuWaves } from './menu-waves.js';
         OPHTML.html.root = './coms/';
 
@@ -22,12 +22,39 @@
         const menuWaves = setupMenuWaves(menu);
         const back = document.querySelector('#menu-back');
         const title = document.querySelector('#menu-title');
-        const studioItem = menu.querySelector('[data-menu="studio"]');
-        const studioVideo = setupStudioVideo(
-            document.querySelector('#studio-video'),
-            studioItem,
-            document.querySelector('#studio-background'),
-        );
+        const videoSections = new Map();
+        let activeSection = null;
+        let previewSection = null;
+
+        function updateVideoVisibility() {
+            const visibleSection = previewSection || activeSection;
+            for (const [section, video] of videoSections)
+                video.setSuspended(Boolean(visibleSection && section !== visibleSection));
+        }
+
+        for (const section of ['studio', 'store']) {
+            const video = setupMenuVideo(
+                document.querySelector('#' + section + '-video'),
+                menu.querySelector('[data-menu="' + section + '"]'),
+                document.querySelector('#' + section + '-background'),
+                { onPreviewChange(hovered) {
+                    if (hovered)
+                        previewSection = section;
+                    else if (previewSection === section)
+                        previewSection = null;
+                    updateVideoVisibility();
+                } },
+            );
+            videoSections.set(section, video);
+        }
+
+        function selectVideo(section) {
+            activeSection = section;
+            previewSection = null;
+            for (const [name, video] of videoSections)
+                video.setActive(name === section);
+            updateVideoVisibility();
+        }
         let homeItems = Array.from(menu.children);
         let arenaHeight = 0;
         let bodies = [];
@@ -243,10 +270,11 @@
         menu.addEventListener('pointerup', finishDrag);
         menu.addEventListener('pointercancel', finishDrag);
 
-        studioItem.addEventListener('keydown', event => {
-            if (event.key === 'Enter' || event.key === ' ') {
+        menu.addEventListener('keydown', event => {
+            const item = event.target instanceof Element ? event.target.closest('op-com[data-menu]') : null;
+            if (videoSections.has(item?.dataset.menu) && (event.key === 'Enter' || event.key === ' ')) {
                 event.preventDefault();
-                studioItem.click();
+                item.click();
             }
         });
 
@@ -258,15 +286,19 @@
             const item = event.target instanceof Element
                 ? event.target.closest('op-com[data-menu]')
                 : null;
-            if (item?.dataset.menu !== 'studio')
+            const section = item?.dataset.menu;
+            if (!videoSections.has(section))
                 return;
 
-            studioVideo.setActive(true);
-            homeItems = Array.from(menu.children);
-            title.textContent = 'STUDIO';
+            selectVideo(section);
+            title.textContent = section.toUpperCase();
             title.hidden = false;
             back.hidden = false;
             menuWaves.reset();
+            if (section === 'store')
+                return;
+
+            homeItems = Array.from(menu.children);
             menu.replaceChildren();
             for (const label of ['8 BALL', 'SNOOKER']) {
                 const child = document.createElement('op-com');
@@ -279,7 +311,7 @@
         });
 
         back.addEventListener('click', async () => {
-            studioVideo.setActive(false);
+            selectVideo(null);
             menuWaves.reset();
             menu.replaceChildren(...homeItems);
             title.hidden = true;
@@ -412,7 +444,7 @@
             background-color: var(--ophtml-color-prm, #888888);
         }
 
-        #studio-background {
+        .menu-video-background {
             position: fixed;
             inset: 0;
             z-index: 0;
@@ -423,11 +455,11 @@
             transition: opacity 600ms ease-out;
         }
 
-        #studio-background.is-visible {
+        .menu-video-background.is-visible {
             opacity: 1;
         }
 
-        #studio-video {
+        .menu-background-video {
             position: absolute;
             left: 50%;
             top: 50%;
@@ -448,14 +480,14 @@
             background: transparent;
         }
 
-        #studio-item:focus-visible {
+        #menu-items > op-com[role="button"]:focus-visible {
             outline: 2px solid var(--ophtml-color-text, #fff);
             outline-offset: 4px;
             border-radius: 50%;
         }
 
         @media (prefers-reduced-motion: reduce) {
-            #studio-background,
+            .menu-video-background,
             #menu-items .menu-item-surface,
             #menu-items .menu-item-waves,
             #menu-items .menu-item-label {
@@ -494,8 +526,12 @@
 </head>
 
 <body>
-    <div id="studio-background" aria-hidden="true">
-        <video id="studio-video" data-src="./files/studio.mp4" data-mobile-src="./files/studio-mobile.mp4"
+    <div id="studio-background" class="menu-video-background" aria-hidden="true">
+        <video id="studio-video" class="menu-background-video" data-src="./files/studio.mp4" data-mobile-src="./files/studio-mobile.mp4"
+            preload="none" muted loop playsinline disablepictureinpicture tabindex="-1"></video>
+    </div>
+    <div id="store-background" class="menu-video-background" aria-hidden="true">
+        <video id="store-video" class="menu-background-video" data-src="./files/store.mp4" data-mobile-src="./files/store-mobile.mp4"
             preload="none" muted loop playsinline disablepictureinpicture tabindex="-1"></video>
     </div>
     <op-animation key="fadeIn">
@@ -515,7 +551,8 @@
                     role="button" tabindex="0" aria-expanded="false">
                     STUDIO
                 </op-com>
-                <op-com path="item" data="{progress:'15%'}">
+                <op-com id="store-item" path="item" data="{progress:'15%'}" data-menu="store"
+                    role="button" tabindex="0" aria-expanded="false">
                     STORE
                 </op-com>
                 <op-com path="item" data="{progress:'35%'}">
