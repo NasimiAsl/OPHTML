@@ -165,7 +165,7 @@ if (motion) { await motion.finished; motion.cancel(); }
 
 - Target modern browsers with ES modules, CSS media range queries, and the Web Animations API.
 - Templates and expressions are trusted executable code. Interpolation is raw; escape or sanitize untrusted data for its destination.
-- The legacy workflow uses `eval`, inline image-load hooks, and global string helpers. A strict CSP blocking these needs additional adaptation.
+- Runtime startup and script-free templates with programmatic parameters work without `unsafe-eval`. JavaScript expressions, template scripts, and legacy image-load hooks still need the corresponding CSP permissions. See [CSP compatibility](docs/templates.md#csp-compatibility).
 - Rendering returns HTML after the component's initialization and synchronous background script. Custom tags activate after insertion; nested components may finish later.
 - There are no automatic reactive updates. Explicitly rerender or update the DOM in a handler.
 - Repeaters prepare deferred syntax once per list and reuse a bounded cache of

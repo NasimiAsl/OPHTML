@@ -35,6 +35,9 @@ In HTML templates, `<op-com path="products" data="{heading:'Products'}"></op-com
 loads a component into the custom element using the same managed mount behavior.
 `path`/`page` names the component; `data`/`params` is an optional trusted
 JavaScript object expression.
+Omit these attributes for script-free components under a CSP that blocks eval,
+or pass a parameter object to `render()` / `renderElement()` from an allowed
+application module. See [CSP compatibility](templates.md#csp-compatibility).
 
 ### `await _dy.renderTemplate(template, data?, showData?)`
 

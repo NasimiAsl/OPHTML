@@ -214,6 +214,22 @@ Placeholder matching patterns are reused by parameter-name shape in a bounded
 there is no rendered-row cache or automatic DOM diffing. Templates without hash
 characters skip the hash-directive parser.
 
+## CSP compatibility
+
+Importing the runtime installs its globals and custom elements without `eval`.
+Script-free `.htm` templates using ordinary `$$parameter` substitution work when
+parameters are supplied as JavaScript objects to `render()` or `renderElement()`.
+A native `<op-com>` with no `data` or `params` attribute also works: its inner
+content is passed as `$$content` without evaluating an attribute expression.
+Use native event listeners and CSS custom properties for static presentation data.
+
+JavaScript attribute expressions, hash expressions/conditions, `<if test>`,
+template script sections, and the legacy script loader still evaluate trusted
+JavaScript and require `unsafe-eval`. Legacy image-load hooks also need inline
+handler permission. This supports static components under CSP; it does not make
+executable templates a sandbox. Application modules must be allowed by `script-src`,
+and generated styles must be allowed by `style-src`.
+
 ## Releasing component resources
 
 Register cleanup in the main initialization script with

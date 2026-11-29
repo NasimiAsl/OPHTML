@@ -130,6 +130,43 @@ test('exports and legacy globals keep the same engine', async () => {
   ]), [true, true, true, true, true]);
 });
 
+test('runtime startup and static templates work when CSP blocks eval and inline scripts', async () => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.addInitScript(() => {
+    window.policyViolations = [];
+    document.addEventListener('securitypolicyviolation', event =>
+      window.policyViolations.push([event.effectiveDirective, event.blockedURI]));
+  });
+  await page.route(origin + '/', route => route.fulfill({
+    contentType: 'text/html',
+    headers: { 'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'" },
+    body: '<!doctype html><div id="app"></div><script type="module" src="/csp-start.js"></script>',
+  }));
+  await page.route('**/csp-start.js', route => route.fulfill({
+    contentType: 'text/javascript',
+    body: `import OPHTML from '/ophtml.js';
+      OPHTML.html.root = '/templates/';
+      document.querySelector('#app').innerHTML = await OPHTML.html.render('simple', { heading: 'No eval', headingLong: 'Static template' });
+      document.body.dataset.ready = 'true';`,
+  }));
+  await page.goto(origin);
+  await page.locator('body[data-ready="true"]').waitFor();
+  assert.equal(await page.locator('#app h1').textContent(), 'No eval');
+  assert.equal(await page.locator('#app p').textContent(), 'Static template');
+  assert.deepEqual(await page.evaluate(() => [
+    def(0, 1), def(null, 2), def(undefined), pow(3), pow(3, 0), pow(3, 1),
+    floor === Math.floor, sin === Math.sin, random === Math.random,
+    PI === Math.PI, E === Math.E, deg === Math.PI / 180, rad === 180 / Math.PI,
+  ]), [0, 2, null, 9, 9, 3, true, true, true, true, true, true, true]);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(await page.evaluate(() => window.policyViolations), []);
+});
+
+test('the standalone deployment includes the current canonical runtime', async () => {
+  assert.equal(await readFile(new URL('../deploy/ophtml.js', import.meta.url), 'utf8'), source);
+});
+
 test('HTMLElement hooks render repeater, switch alias, and com without image triggers', async () => {
   assert.deepEqual(await page.evaluate(() => ['op-repeater', 'op-switch', 'op-style', 'op-animation', 'op-com', 'op-if', 'op-else'].map(name => customElements.get(name).prototype instanceof HTMLElement)), [true, true, true, true, true, true, true]);
   for (const [component, params, expected] of [

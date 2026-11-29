@@ -97,8 +97,11 @@ is not emitted as a native-hook failure.
 Expression evaluation restores its temporary global context even after failures
 and nested synchronous evaluations. Global aliases and native string-prototype
 extensions are still installed for backward compatibility, through the isolated
-compatibility installers. Templates still execute trusted JavaScript and interpolate
-raw HTML; this refactor does not introduce a sandbox or change CSP requirements.
+compatibility installers. Startup installs the legacy math helpers by assigning
+functions and constants directly, without evaluating a source string. Script-free
+templates with programmatic data can render under a CSP that blocks eval.
+Executable template features still require eval permission and interpolate raw
+HTML; this does not introduce a sandbox. See [CSP compatibility](templates.md#csp-compatibility).
 
 See [API](api.md), [templates](templates.md), and the runnable
 [lifecycle example](../examples/lifecycle/index.html).

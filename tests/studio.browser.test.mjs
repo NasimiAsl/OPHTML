@@ -10,12 +10,15 @@ import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.OPHTML_PLAYWRIGHT_MODULE || 'playwright');
 const root = fileURLToPath(new URL('../', import.meta.url));
+const hostedPolicy = "default-src 'self'; script-src 'self' 'unsafe-inline'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
 const mediaRequests = [];
 let server, browser, context, page, origin;
 
 before(async () => {
     server = createServer(async (req, res) => {
         const path = new URL(req.url, 'http://localhost').pathname;
+        if (path.endsWith('.html'))
+            res.setHeader('Content-Security-Policy', hostedPolicy);
         const file = resolve(root, '.' + decodeURIComponent(path));
         if (!file.startsWith(root.endsWith(sep) ? root : root + sep)) {
             res.writeHead(403).end();
@@ -24,7 +27,7 @@ before(async () => {
         try {
             const { size } = await stat(file);
             const type = { '.html': 'text/html', '.htm': 'text/html', '.js': 'text/javascript',
-                '.mp4': 'video/mp4', '.woff2': 'font/woff2' }[extname(file)];
+                '.mp4': 'video/mp4', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' }[extname(file)];
             res.setHeader('Content-Type', type || 'application/octet-stream');
             res.setHeader('Accept-Ranges', 'bytes');
             const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || '');
@@ -65,8 +68,9 @@ after(async () => {
 });
 
 async function openMenu() {
-    await page.goto(origin + '/deploy/Index.html');
+    const response = await page.goto(origin + '/deploy/index.html');
     await page.waitForFunction(() => document.querySelector('#studio-item')?.style.transform);
+    return response;
 }
 
 async function expectPlaying(section = 'studio') {
@@ -181,6 +185,35 @@ test('Studio hover lazily loads a paused midpoint with the requested appearance'
     await page.locator('#studio-item').hover();
     await expectMidpoint();
     await page.screenshot({ path: '/tmp/ophtml-studio-desktop.png' });
+});
+
+test('the standalone menu renders and navigates under the hosted CSP without violations', async () => {
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.addInitScript(() => {
+        window.policyViolations = [];
+        document.addEventListener('securitypolicyviolation', event =>
+            window.policyViolations.push([event.effectiveDirective, event.blockedURI]));
+    });
+    const response = await openMenu();
+    assert.equal(response.headers()['content-security-policy'], hostedPolicy);
+    assert.equal(await page.locator('#menu-items > op-com').count(), 6);
+    for (const [selector, progress] of [['#menu-items > op-com:first-child', '15%'], ['#server-item', '35%'], ['#menu-items > op-com:last-child', '95%']]) {
+        assert.ok((await page.locator(selector + ' .menu-item-disc').evaluate(element =>
+            getComputedStyle(element).backgroundImage)).includes(progress), 'progress arc remains visible at ' + progress);
+    }
+    const favicon = await page.locator('link[rel="icon"]').getAttribute('href');
+    const icon = await page.request.get(new URL(favicon, page.url()).href);
+    assert.equal(icon.status(), 200);
+    assert.equal(icon.headers()['content-type'], 'image/svg+xml');
+    for (const section of ['studio', 'server', 'store']) {
+        await page.locator('#' + section + '-item').click();
+        await expectPlaying(section);
+        await page.locator('#menu-back').click();
+        await expectPaused(section);
+    }
+    assert.deepEqual(errors, []);
+    assert.deepEqual(await page.evaluate(() => window.policyViolations), []);
 });
 
 test('menu waves fade in and out and ease toward mouse movement', async () => {
@@ -298,7 +331,8 @@ test(section + ' black video pixels leave the page unchanged while light details
     async function renderedColors() {
         const png = (await page.screenshot()).toString('base64');
         return page.evaluate(async ({ png, points }) => {
-            const bitmap = await createImageBitmap(await (await fetch('data:image/png;base64,' + png)).blob());
+            const bytes = Uint8Array.from(atob(png), character => character.charCodeAt(0));
+            const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
             const canvas = document.createElement('canvas');
             canvas.width = bitmap.width;
             canvas.height = bitmap.height;

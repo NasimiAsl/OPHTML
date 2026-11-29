@@ -1,7 +1,14 @@
 # Menu videos
 
-Serve the repository over HTTP and open `/deploy/Index.html`. The page imports
-`../dyHTML/ophtml.js`, so keep that relative path available when deploying.
+Serve the repository over HTTP and open `/deploy/index.html`, or publish the
+contents of `deploy/` as the web root. The page imports the bundled `./ophtml.js`.
+After changing the canonical runtime, refresh this copy with
+`cp dyHTML/ophtml.js deploy/ophtml.js`; the test suite checks they match.
+
+The menu works with `script-src 'self' 'unsafe-inline'` and no `unsafe-eval`.
+It uses script-free components and CSS custom properties for progress arcs;
+no executable component attributes are needed, including in the Studio submenu.
+The favicon uses the bundled `files/logo.svg`.
 
 All page text uses the bundled `OP-Rounded-Pixel-Regular.woff2` font.
 

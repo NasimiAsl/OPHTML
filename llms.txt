@@ -38,4 +38,4 @@ Do not infer APIs from the project name. There is no reactive binding system.
 - <if test="$$available">Yes<else>No</else></if> chooses once on connection; #if remains unchanged. See docs/templates.md for structure and async errors.
 - render awaits its own initialization, not connection/image hooks or nested requests after insertion.
 - Templates execute trusted JS and interpolate raw HTML. Escape/sanitize untrusted data.
-- Serve over HTTP; preserve the legacy eval/inline-hook environment when setting CSP.
+- Serve over HTTP. Startup and script-free templates with programmatic data work without unsafe-eval; executable template features and legacy inline hooks still need their corresponding CSP permissions. See docs/templates.md#csp-compatibility.

@@ -337,8 +337,12 @@ element(selector,parent?) -> first/null; address(object,'a.b') -> value/undefine
 
 Templates, expressions and scripts are trusted code, with raw interpolation.
 Escape/sanitize untrusted content for HTML/attribute/URL contexts; never put
-untrusted text into executable code. Legacy eval/inline hooks and global String
-helpers remain; strict CSP needs adaptation. No SSR, JSX, automatic data binding,
+untrusted text into executable code. Startup and script-free templates with
+programmatic parameters work without unsafe-eval. Native op-com without data or
+params attributes passes its content without evaluation. Attribute expressions,
+hash expressions/conditions, template scripts and legacy script loading still
+need eval permission; legacy image hooks also need inline-handler permission.
+Global String helpers remain. No SSR, JSX, automatic data binding,
 or automatic reactive rendering is provided. Preserve existing APIs/workflow.
 
 Runnable example: examples/store/index.html, main.js, components/catalog.htm.

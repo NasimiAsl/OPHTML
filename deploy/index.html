@@ -6,6 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="description" content="A mobile-friendly web app built with OPHTML.">
     <meta name="theme-color" content="#888888">
+    <link rel="icon" type="image/svg+xml" href="./files/logo.svg">
     <meta property="og:type" content="website">
     <meta property="og:title" content="OPHTML App">
     <meta property="og:description" content="A mobile-friendly web app built with OPHTML.">
@@ -13,7 +14,7 @@
     <title>OPHTML App</title>
 
     <script type="module">
-        import OPHTML from '../dyHTML/ophtml.js';
+        import OPHTML from './ophtml.js';
         import { setupMenuVideo } from './studio-video.js';
         import { setupMenuWaves } from './menu-waves.js';
         OPHTML.html.root = './coms/';
@@ -367,7 +368,6 @@
             for (const label of ['8 BALL', 'SNOOKER']) {
                 const child = document.createElement('op-com');
                 child.setAttribute('path', 'item');
-                child.setAttribute('data', "{progress:'15%'}");
                 child.textContent = label;
                 menu.append(child);
             }
@@ -402,6 +402,10 @@
         body,
         body * {
             font-family: "OP-Rounded-Pixel-Regular", sans-serif;
+        }
+
+        #menu-items {
+            --menu-item-progress: 15%;
         }
 
         #menu-items > op-com {
@@ -795,25 +799,25 @@
                 <div id="menu-items" class="w-p100 f f-r f-w f-at f-ct f-js">
 
 
-                <op-com path="item" data="{progress:'15%'}">
+                <op-com path="item">
                     OP - ONE<br /> <h5>Over Powerd 3D OS</h5>
                 </op-com>
-                <op-com id="studio-item" path="item" data="{progress:'15%'}" data-menu="studio"
+                <op-com id="studio-item" path="item" data-menu="studio"
                     role="button" tabindex="0" aria-expanded="false">
                     STUDIO
                 </op-com>
-                <op-com id="store-item" path="item" data="{progress:'15%'}" data-menu="store"
+                <op-com id="store-item" path="item" data-menu="store"
                     role="button" tabindex="0" aria-expanded="false">
                     STORE
                 </op-com>
-                <op-com id="server-item" path="item" data="{progress:'35%'}" data-menu="server"
+                <op-com id="server-item" path="item" style="--menu-item-progress:35%" data-menu="server"
                     role="button" tabindex="0" aria-expanded="false">
                     OP - SERVER <br /> <h5>GAME BASE</h5>
                 </op-com>
-                <op-com path="item" data="{progress:'15%'}">
+                <op-com path="item">
                     BRAINCELL  <br /> <h5>DATA SHADOW</h5>
                 </op-com>
-                <op-com path="item" data="{progress:'95%'}">
+                <op-com path="item" style="--menu-item-progress:95%">
                     OPEN SOURCE
                 </op-com>
                 </div>

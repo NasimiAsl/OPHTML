@@ -1170,7 +1170,13 @@ const controllerApi = {
 };
 // Global and prototype mutations are deliberately confined to this adapter.
 function installLegacyCompatibility(engine, scripts) {
-    trustedScripts.execute(`function def(n,r){return void 0!=n&&null!=n?n:void 0!=r&&null!=r?r:null} var floor=Math.floor,sin=Math.sin,cos=Math.cos,tan=Math.tan,atan=Math.atan,atan2=Math.atan2,asin=Math.asin,acos=Math.acos,pow=function(n,r){return Math.pow(n,r||2)},ceil=Math.ceil,abs=Math.abs,exp=Math.exp,log=Math.log,max=Math.max,min=Math.min,sqrt=Math.sqrt,random=Math.random,round=Math.round,sqrt=Math.sqrt,sign=Math.sign,PI=Math.PI,E=Math.E,deg=PI/180,rad=180/PI;`);
+    for (const name of ['floor', 'sin', 'cos', 'tan', 'atan', 'atan2', 'asin', 'acos',
+        'ceil', 'abs', 'exp', 'log', 'max', 'min', 'sqrt', 'random', 'round', 'sign'])
+        window[name] = Math[name];
+    Object.assign(window, {
+        def, pow: function (n, r) { return Math.pow(n, r || 2); },
+        PI: Math.PI, E: Math.E, deg: Math.PI / 180, rad: 180 / Math.PI,
+    });
     String.prototype.trim = function () { return this.replace(/^\s+|\s+$/gm, ""); };
     String.prototype.replaceAll = function (n, r, a) { return this.replace(RegExp(n.replace(/([\/\,\!\\\^\$\{\}\[\]\(\)\.\*\+\?\|\<\>\-\&])/g, "\\$&"), a ? "gi" : "g"), "string" == typeof r ? r.replace(/\$/g, "$$$$") : r); };
     window._dy = engine;
