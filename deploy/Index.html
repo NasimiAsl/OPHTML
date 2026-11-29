@@ -287,14 +287,15 @@
     </script>
     <style>
         @font-face {
-            font-family: "OP-Rounded-Pixel-Plain";
-            src: url("./OP-Rounded-Pixel-Plain.woff2") format("woff2");
+            font-family: "OP-Rounded-Pixel-Regular";
+            src: url("./OP-Rounded-Pixel-Regular.woff2") format("woff2");
             font-display: swap;
         }
 
-        .op-rounded-pixel,
-        .op-rounded-pixel * {
-            font-family: "OP-Rounded-Pixel-Plain", sans-serif;
+        html,
+        body,
+        body * {
+            font-family: "OP-Rounded-Pixel-Regular", sans-serif;
         }
 
         #menu-items > op-com {
@@ -305,6 +306,74 @@
 
         #menu-items > op-com.is-dragging {
             cursor: grabbing;
+        }
+
+        #menu-items .menu-item-surface {
+            position: relative;
+            isolation: isolate;
+            transition: background-color 160ms ease;
+        }
+
+        #menu-items .menu-item-waves {
+            position: absolute;
+            inset: 0;
+            border-radius: inherit;
+            overflow: hidden;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 220ms ease;
+        }
+
+        #menu-items .menu-item-waves::before,
+        #menu-items .menu-item-waves::after {
+            content: '';
+            position: absolute;
+            left: -60%;
+            top: 32%;
+            width: 220%;
+            height: 220%;
+            border-radius: 44% 46% 43% 47%;
+            background: rgba(96, 96, 96, 0.26);
+            animation: menu-item-wave 6s linear infinite paused;
+        }
+
+        #menu-items .menu-item-waves::after {
+            top: 42%;
+            border-radius: 47% 43% 46% 44%;
+            background: rgba(64, 64, 64, 0.58);
+            animation-duration: 8s;
+            animation-direction: reverse;
+        }
+
+        @keyframes menu-item-wave {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+
+        #menu-items .menu-item-label {
+            position: relative;
+            z-index: 1;
+            display: block;
+            transform-origin: center;
+            transition: transform 160ms ease;
+        }
+
+        #menu-items > op-com:is(:hover, :focus-visible) {
+            --menu-item-background: var(--ophtml-color-hvr, #1c1c1c);
+        }
+
+        #menu-items > op-com:is(:hover, :focus-visible) .menu-item-waves {
+            opacity: 1;
+        }
+
+        #menu-items > op-com:is(:hover, :focus-visible) .menu-item-waves::before,
+        #menu-items > op-com:is(:hover, :focus-visible) .menu-item-waves::after {
+            animation-play-state: running;
+        }
+
+        #menu-items > op-com:is(:hover, :focus-visible) .menu-item-label {
+            color: #fff;
+            transform: scale(1.12);
         }
 
         html,
@@ -333,28 +402,29 @@
             z-index: 0;
             overflow: hidden;
             pointer-events: none;
+            mix-blend-mode: screen;
             opacity: 0;
-            transition: opacity 180ms ease;
+            transition: opacity 600ms ease-out;
         }
 
         #studio-background.is-visible {
             opacity: 1;
         }
 
-        #studio-background::after {
-            content: '';
-            position: absolute;
-            inset: 0;
-            background: linear-gradient(rgba(5, 8, 17, 0.25), rgba(5, 8, 17, 0.65));
-        }
-
         #studio-video {
+            position: absolute;
+            left: 50%;
+            top: 50%;
             display: block;
-            width: 100%;
-            height: 100%;
-            object-fit: cover;
-            opacity: 0.3;
-            filter: grayscale(1) blur(3px);
+            width: auto;
+            height: auto;
+            max-width: none;
+            max-height: none;
+            transform: translate(-50%, -50%);
+            object-fit: none;
+            object-position: center;
+            opacity: 0.15;
+            filter: grayscale(1) contrast(1.2);
         }
 
         #app-shell {
@@ -369,8 +439,16 @@
         }
 
         @media (prefers-reduced-motion: reduce) {
-            #studio-background {
+            #studio-background,
+            #menu-items .menu-item-surface,
+            #menu-items .menu-item-waves,
+            #menu-items .menu-item-label {
                 transition: none;
+            }
+
+            #menu-items .menu-item-waves::before,
+            #menu-items .menu-item-waves::after {
+                animation: none;
             }
         }
     </style>
@@ -389,7 +467,7 @@
             <primary key="prm" code="#050811" />
             <secondary key="sec" code="#555555" />
             <text key="text" code="#ffffff" />
-            <texthover key="hvr" code="#5a5a9a" />
+            <secondary key="hvr" code="#1c1c1c" />
         </theme>
         <theme key="dark">
             <primary key="prm" code="#550000" />
@@ -434,7 +512,7 @@
                 </op-com>
                 </div>
                 <button id="menu-back" class="w-01 h-01 f-ss mt-005" type="button"
-                    style="padding:0;border:1px solid var(--ophtml-color-sec, #555);border-radius:50%;background:var(--ophtml-color-sec, #555);color:var(--ophtml-color-text, #fff);font-family:'OP-Rounded-Pixel-Plain', sans-serif;font-size:10px;cursor:pointer;"
+                    style="padding:0;border:1px solid var(--ophtml-color-sec, #555);border-radius:50%;background:var(--ophtml-color-sec, #555);color:var(--ophtml-color-text, #fff);font-family:'OP-Rounded-Pixel-Regular', sans-serif;font-size:10px;cursor:pointer;"
                     aria-label="Back to main menu" hidden>Back</button>
             </div>
 

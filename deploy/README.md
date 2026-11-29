@@ -3,16 +3,31 @@
 Serve the repository over HTTP and open `/deploy/Index.html`. The page imports
 `../dyHTML/ophtml.js`, so keep that relative path available when deploying.
 
+All page text uses the bundled `OP-Rounded-Pixel-Regular.woff2` font.
+
+Menu items use a dark gray background (`#1c1c1c`) with two gently moving gray wave
+layers on hover or keyboard focus. White labels enlarge by 12% through a short
+transition. Wave animation pauses when an item is no longer hovered or focused,
+and stays static when reduced motion is requested.
+
 Hovering Studio shows a paused frame from the recording's midpoint. Vertical
 pointer movement smoothly scrubs forward when moving down and backward when
 moving up, at up to 0.6× normal speed. Each 100 pixels moves the target by 1.2
 seconds; the preview settles at that target and remains paused. Each new hover
 resets to the midpoint. Leaving cancels scrubbing and hides the background.
+Acceleration, direction changes, and stopping ease smoothly. The animation clock
+continues while a frame decodes, and only the latest frame is requested once the
+decoder is available, avoiding a queue of stale seeks.
 
 Clicking, tapping, or pressing Enter/Space on Studio starts muted, looping playback
 while its submenu is open. Back stops it. Hidden pages pause playback; an open
-Studio resumes when the page becomes visible. The video uses 30% opacity,
-grayscale, and a 3px blur.
+Studio resumes when the page becomes visible. The video fades in over 600ms at 15% opacity
+and grayscale. Screen blending lets the page show through black pixels; a 1.2×
+contrast filter suppresses near-black compression noise while retaining lighter
+details. This is browser compositing; the MP4 files remain unchanged and do not
+contain an alpha channel. It displays at the selected file's native pixel
+dimensions, centered in the viewport. It does not scale to fill the screen;
+overflow is clipped at the viewport edges.
 
 Neither MP4 is requested until Studio is first used. Screens up to 700 CSS pixels
 wide, Save-Data connections, and reported 2G connections use the smaller file.
@@ -20,12 +35,15 @@ The selected source stays attached for quick subsequent previews.
 
 | Asset | Dimensions | Frame rate | File size |
 | --- | --- | --- | --- |
-| `files/studio.mp4` | 1280 × 984 | 24 fps | 1,559,539 bytes |
-| `files/studio-mobile.mp4` | 768 × 590 | 24 fps | 767,232 bytes |
+| `files/studio.mp4` | 1280 × 984 | 60 fps | 2,476,973 bytes |
+| `files/studio-mobile.mp4` | 768 × 590 | 60 fps | 1,343,047 bytes |
 
-Both files contain H.264 video without audio, with a keyframe every two seconds
-and the MP4 metadata before the media payload (`+faststart`). The original
-26,029,116-byte recording is kept outside this repository.
+Both files contain H.264 video without audio, with a keyframe every 0.2 seconds
+and the MP4 metadata before the media payload (`+faststart`). The short keyframe
+interval, single reference frame, and absence of B-frames reduce the work needed
+for forward/backward seeking. The 60 fps sources allow smoother slow movement.
+The source recording is stored at `files/studio.mov`. The page only requests the
+optimized MP4 files.
 
 The static host should serve MP4s as `video/mp4` and support byte ranges with
 `206 Partial Content`, `Content-Range`, and `Accept-Ranges: bytes`. This allows
@@ -36,16 +54,16 @@ To replace the assets, encode the new source with FFmpeg:
 
 ```sh
 ffmpeg -i input.mov -map 0:v:0 -an -map_metadata -1 \
-  -vf 'fps=24,scale=1280:-2:flags=lanczos' \
-  -c:v libx264 -preset slow -crf 27 -maxrate 1500k -bufsize 3000k \
-  -pix_fmt yuv420p -profile:v main -level 4.0 \
-  -g 48 -keyint_min 48 -sc_threshold 0 -movflags +faststart deploy/files/studio.mp4
+  -vf 'fps=60,scale=1280:-2:flags=lanczos' \
+  -c:v libx264 -preset slow -tune fastdecode -crf 30 -maxrate 1200k -bufsize 1200k \
+  -bf 0 -refs 1 -pix_fmt yuv420p -profile:v main -level 4.2 \
+  -g 12 -keyint_min 12 -sc_threshold 0 -movflags +faststart deploy/files/studio.mp4
 
 ffmpeg -i input.mov -map 0:v:0 -an -map_metadata -1 \
-  -vf 'fps=24,scale=768:-2:flags=lanczos' \
-  -c:v libx264 -preset slow -crf 28 -maxrate 650k -bufsize 1300k \
-  -pix_fmt yuv420p -profile:v main -level 3.1 \
-  -g 48 -keyint_min 48 -sc_threshold 0 -movflags +faststart deploy/files/studio-mobile.mp4
+  -vf 'fps=60,scale=768:-2:flags=lanczos' \
+  -c:v libx264 -preset slow -tune fastdecode -crf 31 -maxrate 650k -bufsize 650k \
+  -bf 0 -refs 1 -pix_fmt yuv420p -profile:v main -level 3.1 \
+  -g 12 -keyint_min 12 -sc_threshold 0 -movflags +faststart deploy/files/studio-mobile.mp4
 ```
 
 Run the focused browser checks with an installed Playwright browser, or supply a
@@ -56,7 +74,7 @@ node --test --test-timeout=60000 tests/studio.browser.test.mjs
 ```
 
 The tests cover paused midpoint previews, slow forward/backward scrubbing,
-appearance, actual desktop/mobile playback, lazy loading, submenu behavior,
-keyboard activation, simulated page visibility, interrupted startup, and playback
-before full download on a throttled connection. Screenshots go to the system
-temporary directory.
+decoded frame cadence in both directions, appearance, black-background blending,
+actual desktop/mobile playback, lazy loading, submenu behavior, keyboard activation, simulated page
+visibility, interrupted startup, and playback before full download on a throttled
+connection. Screenshots go to the system temporary directory.

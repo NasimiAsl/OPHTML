@@ -159,7 +159,7 @@ test('direct op-com passes its inner content to the loaded component', async () 
 test('op-style generates size utilities in a live stylesheet', async () => {
   const result = await page.evaluate(async () => {
     const element = document.createElement('op-style');
-    element.innerHTML = '<size keys="0005 0025 005 01" units="32pt"></size>' +
+    element.innerHTML = '<size keys="0005 0025 005 01 05" units="32pt"></size>' +
       '<size keys="p00 p100" units="1%"></size>' +
       '<flex />' +
       '<theme key="light"><primary key="prm" code="#ff0000"></primary></theme>' +

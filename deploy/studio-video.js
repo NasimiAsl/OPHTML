@@ -6,12 +6,15 @@ export function setupStudioVideo(video, trigger, backdrop) {
     let pointerY = null;
     let targetTime = 0;
     let scrubTime = 0;
+    let scrubVelocity = 0;
     let scrubFrame = 0;
     let previousScrubTime = 0;
+    let lastSeekTime = 0;
 
     const secondsPerPixel = 0.012;
     const scrubSpeed = 0.6;
-    const frameDuration = 1 / 24;
+    const frameDuration = 1 / 60;
+    const settleThreshold = frameDuration / 3;
 
     video.muted = true;
     video.defaultMuted = true;
@@ -24,6 +27,7 @@ export function setupStudioVideo(video, trigger, backdrop) {
         cancelAnimationFrame(scrubFrame);
         scrubFrame = 0;
         previousScrubTime = 0;
+        scrubVelocity = 0;
     }
 
     function showFrame() {
@@ -32,30 +36,46 @@ export function setupStudioVideo(video, trigger, backdrop) {
     }
 
     function scheduleScrub() {
-        if (!scrubFrame && hovered && !active && !document.hidden && !video.seeking &&
-            !needsMidpoint && Math.abs(targetTime - video.currentTime) > 0.001)
+        const moving = Math.abs(targetTime - scrubTime) > 0.001 || Math.abs(scrubVelocity) > 0.001;
+        const framePending = !video.seeking && Math.abs(scrubTime - video.currentTime) > 0.001;
+        if (!scrubFrame && hovered && !active && !document.hidden &&
+            !needsMidpoint && (moving || framePending))
             scrubFrame = requestAnimationFrame(scrub);
     }
 
     function scrub(time) {
         scrubFrame = 0;
-        if (!hovered || active || document.hidden || video.seeking) {
+        if (!hovered || active || document.hidden) {
             previousScrubTime = 0;
             return;
         }
 
-        // Decode at most one seek at a time, capped to the source's frame rate.
+        // Advance the animation clock even while a prior frame is decoding.
         const elapsed = previousScrubTime ? Math.min((time - previousScrubTime) / 1000, 0.05) : 1 / 60;
         previousScrubTime = time;
         const difference = targetTime - scrubTime;
-        const step = Math.min(Math.abs(difference), elapsed * scrubSpeed);
-        scrubTime += Math.sign(difference) * step;
-        if (Math.abs(scrubTime - video.currentTime) >= frameDuration ||
-            Math.abs(targetTime - scrubTime) < 0.001) {
+        const desiredVelocity = Math.max(-scrubSpeed, Math.min(scrubSpeed, difference * 8));
+        scrubVelocity += (desiredVelocity - scrubVelocity) * (1 - Math.exp(-elapsed * 18));
+        const step = scrubVelocity * elapsed;
+        if (Math.abs(difference) < settleThreshold ||
+            (Math.sign(step) === Math.sign(difference) && Math.abs(step) >= Math.abs(difference))) {
+            scrubTime = targetTime;
+            scrubVelocity = 0;
+        } else {
+            scrubTime = Math.max(0, Math.min(video.duration - frameDuration, scrubTime + step));
+        }
+
+        // Keep only the latest requested frame, with at most one decode in flight.
+        const settled = scrubTime === targetTime;
+        if (!video.seeking && time - lastSeekTime >= frameDuration * 1000 - 1 &&
+            (Math.abs(scrubTime - video.currentTime) >= frameDuration / 2 ||
+            (settled && Math.abs(scrubTime - video.currentTime) > 0.001))) {
             video.currentTime = scrubTime;
-            previousScrubTime = 0;
+            lastSeekTime = time;
         }
         scheduleScrub();
+        if (!scrubFrame)
+            previousScrubTime = 0;
     }
 
     function seekMidpoint() {
@@ -138,7 +158,6 @@ export function setupStudioVideo(video, trigger, backdrop) {
         syncPlayback();
     });
     video.addEventListener('loadedmetadata', () => {
-        seekMidpoint();
         if (shouldShow())
             syncPlayback();
     });
