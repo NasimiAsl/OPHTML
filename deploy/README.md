@@ -8,6 +8,8 @@ All page text uses the bundled `OP-Rounded-Pixel-Regular.woff2` font.
 The page stays fixed to the viewport with body scrolling and overscroll disabled.
 Phones and short windows use a grid that fits the available height: two columns
 in portrait and three in landscape, with smaller menus centered automatically.
+The menu has 12–20px of inner padding and wider gaps between items. Circles use
+88% of their available cell size, capped at 128px, to leave space around them.
 Circle sizes, headings, and captions adapt to the screen; Back keeps a minimum
 44px target and remains above the bottom safe area. Very short landscape screens
 hide the secondary tagline to leave room for navigation. Resizing, rotation, and
