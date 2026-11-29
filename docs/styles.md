@@ -20,6 +20,38 @@ _dy.style.use({
 
 Objects merge with defaults; arrays replace defaults. `use(options, id = 'ophtml-theme')` replaces one generated stylesheet. Each call starts with defaults, not the previous call's custom values; pass the complete custom configuration each time.
 
+### Declarative size utilities
+
+`<op-style>` installs size, flex, and theme utilities from its child tags. Each
+size key is a multiplier of `units`, and the CSS is injected into a live stylesheet:
+
+```html
+<op-style>
+  <size keys="0005 0025 005 01 015 02 03 04 05 06 07 08 09 10" units="32pt"></size>
+  <flex></flex>
+  <theme key="light">
+    <primary key="prm" code="#ff0000" />
+    <secondary key="sec" code="#00ff00" />
+  </theme>
+  <theme current="true" key="dark">
+    <primary key="prm" code="#550000" />
+    <secondary key="sec" code="#885500" />
+  </theme>
+</op-style>
+```
+
+With `units="32pt"`, `0005` is 1.6pt, `005` is 16pt, and `01` is 32pt. Size keys generate width,
+height, padding, margin, gap, and position utilities: `w-05`, `h-05`, `p-05`,
+`pl-05`, `m-05`, and `gap-05`, along with OPHTML's underscore-prefixed aliases.
+Themes provide the `cprm`, `c-tprm`, and matching
+color utility classes. `current="true"` selects the initial theme (only one theme
+can be current); otherwise the first theme is the default. Switch palettes by
+setting `document.documentElement.dataset.theme = 'dark'`. `<flex>` enables
+the standard classes such as `f`, `f-r`, and `f-ac`. Keys prefixed by `p` use
+their numeric suffix as a multiplier, so `p00` with `units="1%"` is `0%` and
+`p100` is `100%`. `<op-style>` also installs the `relative`, `absolute`, `fixed`,
+and `owf`/`owf-x`/`owf-y` utilities.
+
 ## Injection and generators
 
 | Method | Behavior |

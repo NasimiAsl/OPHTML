@@ -19,6 +19,9 @@ const fixtures = {
   '/templates/native-branches.htm': '<if test="$$enabled"><b>yes</b><else><b>no</b></else></if>',
   '/templates/native-switch.htm': '<section><switch params="{active:true}" oncreate="item = data.active ? 1 : 0;"><b>first</b>$$next-case<b>second</b></switch></section><p>after</p>',
   '/templates/native-com.htm': '<com "group.card" params="{name:\'Native\'}"></com>',
+  '/templates/native-op-com.htm': '<op-com path="group/card" data="{name:\'Direct\'}"></op-com>',
+  '/templates/native-op-com-page.htm': '<op-com page="group.card" params="{name:\'Page alias\'}"></op-com>',
+  '/templates/native-op-com-content.htm': '<op-com path="native-content" data="{progress:\'35%\'}">OP - SERVER</op-com>',
   '/templates/native-inactive.htm': '<if test="false"><section><loader page="never-request"></loader></section><else><b>safe</b></else></if>',
   '/templates/native-background.htm': '<section><repeater params="[{label:\'ready\'}]" oncreate="if (!window.backgroundReady) throw new Error(\'background raced\');"><b>$$label</b></repeater></section>/// background script<script>window.backgroundReady = true;</script>',
   '/templates/optimized-rows.htm': '<section><repeater params="$$rows"><p>#_if $$active #_then yes #_else no #_end<span>$$label</span><b>#_dy($$repeaterIndex + 1#_)</b></p></repeater></section>',
@@ -26,6 +29,7 @@ const fixtures = {
   '/templates/failing-init.htm': '<script>throw new TypeError("initialization failed");</script>/// main content<b>never</b>',
   '/templates/simple.htm': '<h1>$$heading</h1><p>$$headingLong</p>',
   '/templates/group/card.htm': '<p>$$name</p>',
+  '/templates/native-content.htm': '<p>$$content | $$progress</p>',
   '/dyhtml/components/default.htm': '<p>default</p>',
   '/templates/header.htm': `<script>
     await Promise.resolve(); item.title = 'From header';
@@ -127,10 +131,12 @@ test('exports and legacy globals keep the same engine', async () => {
 });
 
 test('HTMLElement hooks render repeater, switch alias, and com without image triggers', async () => {
-  assert.deepEqual(await page.evaluate(() => ['op-repeater', 'op-switch', 'op-com', 'op-if', 'op-else'].map(name => customElements.get(name).prototype instanceof HTMLElement)), [true, true, true, true, true]);
+  assert.deepEqual(await page.evaluate(() => ['op-repeater', 'op-switch', 'op-style', 'op-animation', 'op-com', 'op-if', 'op-else'].map(name => customElements.get(name).prototype instanceof HTMLElement)), [true, true, true, true, true, true, true]);
   for (const [component, params, expected] of [
     ['tasks', { heading: 'Native rows', tasks: [{ label: 'One', done: true }] }, 'One:'],
     ['native-switch', {}, 'second'], ['native-com', {}, 'Native'],
+    ['native-op-com', {}, 'Direct'],
+    ['native-op-com-page', {}, 'Page alias'],
   ]) {
     const html = await page.evaluate(async ({ component, params }) => {
       const html = await _dy.render(component, params);
@@ -140,6 +146,95 @@ test('HTMLElement hooks render repeater, switch alias, and com without image tri
     assert.doesNotMatch(html, /<img/);
     await page.waitForFunction(text => document.querySelector('#app').textContent.includes(text), expected);
   }
+});
+
+test('direct op-com passes its inner content to the loaded component', async () => {
+  await page.evaluate(async () => {
+    document.querySelector('#app').innerHTML = await _dy.render('native-op-com-content', {});
+    await document.querySelector('#app op-com').ready;
+  });
+  assert.equal((await page.locator('#app').textContent()).trim(), 'OP - SERVER | 35%');
+});
+
+test('op-style generates size utilities in a live stylesheet', async () => {
+  const result = await page.evaluate(async () => {
+    const element = document.createElement('op-style');
+    element.innerHTML = '<size keys="0005 0025 005 01" units="32pt"></size>' +
+      '<size keys="p00 p100" units="1%"></size>' +
+      '<flex />' +
+      '<theme key="light"><primary key="prm" code="#ff0000"></primary></theme>' +
+      '<theme current="true" key="dark"><primary key="prm" code="0000ff"></primary></theme>';
+    document.body.append(element);
+    await element.ready;
+    const box = document.createElement('div');
+    box.className = 'cprm w-05';
+    document.body.append(box);
+    const currentTheme = document.documentElement.dataset.theme;
+    const currentBackground = getComputedStyle(box).backgroundColor;
+    document.documentElement.dataset.theme = 'light';
+    return {
+      hidden: element.hidden,
+      css: [...document.querySelectorAll('style[id^="ophtml-live-style-"]')].map(style => style.textContent).join(''),
+      currentTheme,
+      currentBackground,
+      switchedBackground: getComputedStyle(box).backgroundColor,
+    };
+  });
+  assert.equal(result.hidden, true);
+  assert.match(result.css, /\.m-0005\{margin:1\.6pt;\}/);
+  assert.match(result.css, /\._w-0025\{width:8pt;/);
+  assert.match(result.css, /\.w-05\{width:160pt;\}/);
+  assert.match(result.css, /\.h-05\{height:160pt;\}/);
+  assert.match(result.css, /\.p-05\{padding:160pt;\}/);
+  assert.match(result.css, /\.m-05\{margin:160pt;\}/);
+  assert.match(result.css, /\.pl-05\{padding-left:160pt;\}/);
+  assert.match(result.css, /\.relative\{position:relative\}/);
+  assert.match(result.css, /\.absolute\{position:absolute\}/);
+  assert.match(result.css, /\.fixed\{position:fixed\}/);
+  assert.match(result.css, /\.owf\{overflow:hidden\}/);
+  assert.match(result.css, /\._w-p00\{width:0%;/);
+  assert.match(result.css, /\.w-p100\{width:100%;\}/);
+  assert.match(result.css, /\.f\s*\{\s*display:\s*flex;/);
+  assert.equal(result.currentTheme, 'dark');
+  assert.equal(result.currentBackground, 'rgb(0, 0, 255)');
+  assert.equal(result.switchedBackground, 'rgb(255, 0, 0)');
+});
+
+test('op-animation applies the matching OPHTML effect class', async () => {
+  const result = await page.evaluate(async () => {
+    const element = document.createElement('op-animation');
+    element.setAttribute('key', 'SlideUp');
+    element.textContent = 'Animated content';
+    document.querySelector('#app').append(element);
+    await element.ready;
+    return [element.classList.contains('op-slide-up'), getComputedStyle(element).animationName];
+  });
+  assert.deepEqual(result, [true, 'op-slide-up']);
+});
+
+test('op-animation starts after nested op-com content loads', async () => {
+  const result = await page.evaluate(async () => {
+    const animation = document.createElement('op-animation');
+    animation.setAttribute('key', 'fadeIn');
+    const component = document.createElement('op-com');
+    component.setAttribute('page', 'slow');
+    animation.append(component);
+    document.querySelector('#app').append(animation);
+    await animation.ready;
+    return [animation.classList.contains('op-fade-in'), component.textContent.trim()];
+  });
+  assert.deepEqual(result, [true, 'slow content']);
+});
+
+test('op-com requires a page and reports activation errors', async () => {
+  const result = await page.evaluate(async () => {
+    const element = document.createElement('op-com');
+    let message;
+    element.addEventListener('ophtml-error', event => { message = event.detail.message; });
+    document.querySelector('#app').append(element);
+    try { await element.ready; } catch (error) { await Promise.resolve(); return [error.message, message]; }
+  });
+  assert.deepEqual(result, ['ophtml: <op-com> requires page or path', 'ophtml: <op-com> requires page or path']);
 });
 
 test('if/else chooses one branch, handles nesting, and suppresses inactive loaders', async () => {

@@ -27,7 +27,9 @@ Do not infer APIs from the project name. There is no reactive binding system.
 - Repeat object arrays in `<repeater params="$$items">`, in a dedicated wrapper.
 - Per-item condition/expression forms: `#_is ... #_then ... #_else ... #_end`, `#_dy(EXPR#_)`.
 - `_dy.style.use(config)` installs utilities. `_dyStyle` is a compatibility alias.
+- `<op-style>` installs live size, flex, positioning, overflow, and theme utilities; size keys multiply `units`; one `<theme current="true">` selects the initial palette, and `document.documentElement.dataset.theme` switches it.
 - `op-fade-in`, `op-slide-up`, `op-spin` CSS works after import.
+- `<op-animation key="fadeIn">...</op-animation>` applies an OPHTML animation class to its wrapper.
 - `_dy.animate(selector, 'fadeIn', options)` returns Animation/null; await `.finished`.
 - No automatic UI updates. Render again or modify DOM explicitly.
 - Register resource cleanup with _dy.onDispose(tid, callback). Await _dy.dispose(tidOrElement) to release state, or _dy.unmount(element) to also clear DOM. _dy.isDisposed(tid) includes pending disposal/unknown IDs.

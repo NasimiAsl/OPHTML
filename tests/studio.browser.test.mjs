@@ -1,0 +1,232 @@
+import assert from 'node:assert/strict';
+import { createReadStream } from 'node:fs';
+import { readFile, stat } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+import { extname, resolve, sep } from 'node:path';
+import { after, afterEach, before, beforeEach, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require(process.env.OPHTML_PLAYWRIGHT_MODULE || 'playwright');
+const root = fileURLToPath(new URL('../', import.meta.url));
+const mediaRequests = [];
+let server, browser, context, page, origin;
+
+before(async () => {
+    server = createServer(async (req, res) => {
+        const path = new URL(req.url, 'http://localhost').pathname;
+        const file = resolve(root, '.' + decodeURIComponent(path));
+        if (!file.startsWith(root.endsWith(sep) ? root : root + sep)) {
+            res.writeHead(403).end();
+            return;
+        }
+        try {
+            const { size } = await stat(file);
+            const type = { '.html': 'text/html', '.htm': 'text/html', '.js': 'text/javascript',
+                '.mp4': 'video/mp4', '.woff2': 'font/woff2' }[extname(file)];
+            res.setHeader('Content-Type', type || 'application/octet-stream');
+            res.setHeader('Accept-Ranges', 'bytes');
+            const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || '');
+            const start = range ? Number(range[1]) : 0;
+            const end = range?.[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+            if (path.endsWith('.mp4'))
+                mediaRequests.push({ path, range: req.headers.range });
+            if (start > end || start >= size) {
+                res.writeHead(416, { 'Content-Range': `bytes */${size}` }).end();
+                return;
+            }
+            res.setHeader('Content-Length', end - start + 1);
+            if (range)
+                res.writeHead(206, { 'Content-Range': `bytes ${start}-${end}/${size}` });
+            const stream = createReadStream(file, { start, end });
+            res.on('close', () => stream.destroy());
+            stream.pipe(res);
+        } catch {
+            res.writeHead(404).end();
+        }
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    origin = `http://127.0.0.1:${server.address().port}`;
+    browser = await chromium.launch({ headless: true,
+        ...(process.env.OPHTML_BROWSER_PATH ? { executablePath: process.env.OPHTML_BROWSER_PATH } : {}) });
+});
+
+beforeEach(async () => {
+    mediaRequests.length = 0;
+    context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    page = await context.newPage();
+    page.setDefaultTimeout(10000);
+});
+afterEach(async () => context.close());
+after(async () => {
+    await browser?.close();
+    await new Promise(resolve => server?.close(resolve));
+});
+
+async function openMenu() {
+    await page.goto(origin + '/deploy/Index.html');
+    await page.waitForFunction(() => document.querySelector('#studio-item')?.style.transform);
+}
+
+async function expectPlaying() {
+    await page.waitForFunction(() => {
+        const video = document.querySelector('#studio-video');
+        return !video.paused && video.currentTime > 0 &&
+            document.querySelector('#studio-background').classList.contains('is-visible');
+    });
+}
+
+async function expectPaused() {
+    await page.waitForFunction(() => document.querySelector('#studio-video').paused &&
+        !document.querySelector('#studio-background').classList.contains('is-visible'));
+}
+
+async function expectMidpoint() {
+    await page.waitForFunction(() => {
+        const video = document.querySelector('#studio-video');
+        return video.paused && !video.seeking && video.readyState >= 2 &&
+            Math.abs(video.currentTime - video.duration / 2) < 0.05 &&
+            document.querySelector('#studio-background').classList.contains('is-visible');
+    });
+}
+
+test('Studio hover lazily loads a paused midpoint with the requested appearance', async () => {
+    await openMenu();
+    assert.equal(await page.locator('#studio-video').getAttribute('src'), null);
+    assert.equal(mediaRequests.length, 0);
+    await page.locator('#studio-item').hover();
+    await expectMidpoint();
+    assert.equal(await page.locator('#studio-video').evaluate(video => video.videoWidth), 1280);
+    assert.deepEqual(await page.locator('#studio-video').evaluate(video =>
+        [video.muted, video.loop, video.playsInline]), [true, true, true]);
+    assert.deepEqual(await page.locator('#studio-video').evaluate(video => {
+        const style = getComputedStyle(video);
+        return { opacity: style.opacity, filter: style.filter };
+    }), { opacity: '0.3', filter: 'grayscale(1) blur(3px)' });
+    const midpoint = await page.locator('#studio-video').evaluate(video => video.currentTime);
+    await page.waitForTimeout(200);
+    assert.equal(await page.locator('#studio-video').evaluate(video => video.currentTime), midpoint);
+    await page.mouse.move(0, 0);
+    await expectPaused();
+    await page.locator('#studio-item').hover();
+    await expectMidpoint();
+    await page.screenshot({ path: '/tmp/ophtml-studio-desktop.png' });
+});
+
+test('vertical pointer movement scrubs slowly in both directions and leaving cancels it', async () => {
+    await openMenu();
+    const item = page.locator('#studio-item');
+    await item.hover();
+    await expectMidpoint();
+    const box = await item.boundingBox();
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    const start = await page.locator('#studio-video').evaluate(video =>
+        ({ time: video.currentTime, clock: performance.now() }));
+    await page.mouse.move(x, y + 50);
+    await page.waitForTimeout(300);
+    const early = await page.locator('#studio-video').evaluate(video =>
+        ({ time: video.currentTime, clock: performance.now(), paused: video.paused }));
+    assert.equal(early.paused, true);
+    assert.ok(early.time - start.time < (early.clock - start.clock) / 1000,
+        'scrubbing stays slower than ordinary playback');
+    await page.waitForFunction(time => {
+        const video = document.querySelector('#studio-video');
+        return !video.seeking && video.currentTime > time + 0.4;
+    }, start.time);
+    const forward = await page.locator('#studio-video').evaluate(video => video.currentTime);
+    await page.mouse.move(x, y);
+    await page.waitForFunction(time => {
+        const video = document.querySelector('#studio-video');
+        return !video.seeking && video.currentTime < time - 0.2;
+    }, forward);
+    await page.mouse.move(0, 0);
+    await expectPaused();
+    const stopped = await page.locator('#studio-video').evaluate(video => video.currentTime);
+    await page.waitForTimeout(200);
+    assert.equal(await page.locator('#studio-video').evaluate(video => video.currentTime), stopped);
+    await item.hover();
+    await expectMidpoint();
+});
+
+test('opening Studio keeps playback active until Back', async () => {
+    await openMenu();
+    await page.locator('#studio-item').click();
+    await page.mouse.move(0, 0);
+    await expectPlaying();
+    await page.getByText('8 BALL', { exact: true }).waitFor();
+    await page.getByText('SNOOKER', { exact: true }).waitFor();
+    await page.locator('#menu-back').click();
+    await expectPaused();
+    assert.equal(await page.locator('#studio-item').getAttribute('aria-expanded'), 'false');
+    assert.equal(await page.locator('#menu-items > op-com').count(), 6);
+});
+
+test('keyboard activation opens Studio and hidden-page state pauses and resumes playback', async () => {
+    await openMenu();
+    await page.locator('#studio-item').focus();
+    await page.keyboard.press('Enter');
+    await expectPlaying();
+    // Simulate the visibility state because headless tabs remain visible.
+    await page.evaluate(() => {
+        Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+        document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await expectPaused();
+    await page.evaluate(() => {
+        Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+        document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await expectPlaying();
+});
+
+test('mobile tap opens Studio with the smaller video', async () => {
+    await context.close();
+    context = await browser.newContext({ viewport: { width: 390, height: 844 },
+        isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+    page = await context.newPage();
+    await openMenu();
+    assert.equal(mediaRequests.length, 0);
+    await page.locator('#studio-item').tap();
+    await expectPlaying();
+    assert.equal(await page.locator('#studio-video').evaluate(video => video.videoWidth), 768);
+    assert.ok(mediaRequests.every(request => request.path.endsWith('studio-mobile.mp4')));
+    await page.screenshot({ path: '/tmp/ophtml-studio-mobile.png' });
+    await page.locator('#menu-back').tap();
+    await expectPaused();
+});
+
+test('quick hover leave and reentry during loading recovers without uncaught errors', async () => {
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    await page.route('**/*.mp4', async route => { await gate; await route.continue(); });
+    await openMenu();
+    await page.locator('#studio-item').hover();
+    await page.mouse.move(0, 0);
+    await expectPaused();
+    await page.locator('#studio-item').hover();
+    release();
+    await expectMidpoint();
+    assert.deepEqual(errors, []);
+});
+
+test('fast-start files stream before full download on a throttled connection', async () => {
+    for (const name of ['studio.mp4', 'studio-mobile.mp4']) {
+        const bytes = await readFile(new URL('../deploy/files/' + name, import.meta.url));
+        assert.ok(bytes.indexOf('moov') > 0 && bytes.indexOf('moov') < bytes.indexOf('mdat'));
+    }
+    await openMenu();
+    const session = await context.newCDPSession(page);
+    await session.send('Network.enable');
+    await session.send('Network.emulateNetworkConditions', { offline: false, latency: 100,
+        downloadThroughput: 190000, uploadThroughput: 100000, connectionType: 'cellular3g' });
+    await page.locator('#studio-item').click();
+    await expectPlaying();
+    const buffer = await page.locator('#studio-video').evaluate(video =>
+        ({ end: video.buffered.end(0), duration: video.duration }));
+    assert.ok(buffer.end < buffer.duration, 'playback starts before the whole file is buffered');
+    assert.ok(mediaRequests.some(request => request.range?.startsWith('bytes=')));
+});

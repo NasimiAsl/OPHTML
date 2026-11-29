@@ -73,8 +73,10 @@ const componentState = {
         const state = engine.TsID[tid] || (engine.TsID[tid] = {});
         let record = this.records.get(tid);
         if (!record || record.state !== state) {
-            record = { tid, state, engine, children: new Set(), objects: new Set(),
-                items: new Set(), requests: new Set(), cleanups: new Set(), controllers: new Set(), disposed: false };
+            record = {
+                tid, state, engine, children: new Set(), objects: new Set(),
+                items: new Set(), requests: new Set(), cleanups: new Set(), controllers: new Set(), disposed: false
+            };
             this.records.set(tid, record);
         }
         return record;
@@ -1665,6 +1667,18 @@ const styleClass = value => CSS.escape(String(value));
 const styleRule = (selector, declarations) => selector + '{' + Object.entries(declarations)
     .map(([property, value]) => property + ':' + value + ';').join('') + '}\n';
 const styleEntries = (options, key) => Object.entries(options && options[key] || {});
+const sizeProperties = {
+    '_w-mx': ['max-width'], '_w-ex': ['width', 'min-width', 'max-width'],
+    '_h-ex': ['height', 'min-height', 'max-height'], '_h-mx': ['max-height'],
+    '_w-mn': ['min-width'], '_h-mn': ['min-height'], '_w': ['width'], '_h': ['height'],
+    l: ['left'], r: ['right'], t: ['top'], b: ['bottom'],
+    _pl: ['padding-left'], _pr: ['padding-right'], _pt: ['padding-top'], _pb: ['padding-bottom'],
+    _ptb: ['padding-top', 'padding-bottom'], _plr: ['padding-left', 'padding-right'], _p: ['padding'],
+    ml: ['margin-left'], mr: ['margin-right'], mt: ['margin-top'], mb: ['margin-bottom'],
+    mtb: ['margin-top', 'margin-bottom'], mlr: ['margin-left', 'margin-right'], m: ['margin'],
+    gap: ['gap'], 'gap-x': ['column-gap'], 'gap-y': ['row-gap'],
+};
+const positionUtilityCss = '.relative{position:relative}.absolute{position:absolute}.fixed{position:fixed}';
 const styleTarget = target => typeof target === 'string' ? document.querySelector(target) : target;
 const visibilityTimers = new WeakMap();
 function setStyleVisibility(target, hidden, duration) {
@@ -1692,7 +1706,7 @@ const motionFrames = {
     zoomOut: [{ opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(.9)' }],
     pulse: [{ transform: 'scale(1)' }, { transform: 'scale(1.05)' }, { transform: 'scale(1)' }],
     shake: [{ transform: 'translateX(0)' }, { transform: 'translateX(-6px)' },
-        { transform: 'translateX(6px)' }, { transform: 'translateX(-6px)' }, { transform: 'translateX(0)' }],
+    { transform: 'translateX(6px)' }, { transform: 'translateX(-6px)' }, { transform: 'translateX(0)' }],
     spin: [{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }],
 };
 const motionNames = Object.fromEntries(Object.keys(motionFrames).map(name => [
@@ -1770,20 +1784,9 @@ const opStyle = {
             for (let height = 1; height <= 4; height++)
                 css += styleRule('.asp-' + width + 'x' + height, { 'aspect-ratio': width + '/' + height + ' !important' });
         }
-        const properties = {
-            '_w-mx': ['max-width'], '_w-ex': ['width', 'min-width', 'max-width'],
-            '_h-ex': ['height', 'min-height', 'max-height'], '_h-mx': ['max-height'],
-            '_w-mn': ['min-width'], '_h-mn': ['min-height'], '_w': ['width'], '_h': ['height'],
-            l: ['left'], r: ['right'], t: ['top'], b: ['bottom'],
-            _pl: ['padding-left'], _pr: ['padding-right'], _pt: ['padding-top'], _pb: ['padding-bottom'],
-            _ptb: ['padding-top', 'padding-bottom'], _plr: ['padding-left', 'padding-right'], _p: ['padding'],
-            ml: ['margin-left'], mr: ['margin-right'], mt: ['margin-top'], mb: ['margin-bottom'],
-            mtb: ['margin-top', 'margin-bottom'], mlr: ['margin-left', 'margin-right'], m: ['margin'],
-            gap: ['gap'], 'gap-x': ['column-gap'], 'gap-y': ['row-gap'],
-        };
         for (const [key, raw] of styleEntries(options, 'sizes')) {
             const value = styleLength(raw);
-            for (const [prefix, props] of Object.entries(properties)) {
+            for (const [prefix, props] of Object.entries(sizeProperties)) {
                 for (const important of [false, true]) {
                     const declarations = Object.fromEntries(props.map(prop => [prop, value + (important ? ' !important' : '')]));
                     css += styleRule('.' + styleClass(prefix + (important ? '-i-' : '-') + key), declarations);
@@ -1876,7 +1879,7 @@ const opStyle = {
         const [small, medium, large] = points.map(Number);
         const prefix = options.key ?? 'resp-';
         const ranges = [`(width < ${small}px)`, `(${small}px <= width < ${medium}px)`,
-            `(${medium}px <= width < ${large}px)`, `(width >= ${large}px)`];
+        `(${medium}px <= width < ${large}px)`, `(width >= ${large}px)`];
         let css = '';
         ranges.forEach((query, bucket) => {
             css += '@media ' + query + '{';
@@ -1956,9 +1959,7 @@ html,
         *,
         div { font-family: 'Helvetica'; }
 .full { top: 0%; left: 0%; width: 100%; height: 100%; }
-.relative { position: relative; }
-.absolute { position: absolute; }
-.fixed { position: fixed; }
+${positionUtilityCss}
 .prevent-select { user-select: none; }
 canvas { outline : none !important; }
 notValid { display:none; }
@@ -2229,8 +2230,137 @@ class OpRepeater extends OpElement {
 class OpSwitch extends OpElement {
     activate() { return window._dy.elementPageSwitch(this, Number(this.dataset.tid)); }
 }
+const opStyleSizeFactors = new Map([
+    ['0005', 0.05], ['0025', 0.25], ['005', 0.5], ['01', 1], ['015', 1.5],
+    ['02', 2], ['03', 3], ['04', 4], ['05', 5],
+    ['06', 6], ['07', 7], ['08', 8], ['09', 9], ['10', 10],
+]);
+let opStyleLiveId = 0;
+class OpStyle extends OpElement {
+    activate() {
+        const sizes = {};
+        const themes = [];
+        const colorKeys = new Set();
+        let includeFlex = false;
+        for (const sizeElement of this.querySelectorAll('size, flex, theme')) {
+            if (sizeElement.localName === 'size') {
+                const keys = (sizeElement.getAttribute('keys') || '').trim().split(/[\s,]+/).filter(Boolean);
+                const units = sizeElement.getAttribute('units')?.trim() || '';
+                const match = /^(\d+(?:\.\d+)?|\.\d+)([a-zA-Z%]+)$/.exec(units);
+                if (!keys.length)
+                    throw new Error('ophtml: <size> requires keys');
+                if (!match || Number(match[1]) <= 0)
+                    throw new Error('ophtml: <size> units must be a positive CSS length');
+                for (const key of keys) {
+                    const factor = opStyleSizeFactors.get(key) ??
+                        (/^p\d+$/.test(key) ? Number(key.slice(1)) : undefined);
+                    if (factor === undefined)
+                        throw new Error('ophtml: unsupported <size> key: ' + key);
+                    sizes[key] = Number(match[1]) * factor + match[2];
+                }
+            }
+            else if (sizeElement.localName === 'theme') {
+                const themeKey = sizeElement.getAttribute('key')?.trim();
+                const currentValue = sizeElement.getAttribute('current')?.toLowerCase();
+                if (!themeKey || !/^[a-zA-Z0-9_-]+$/.test(themeKey))
+                    throw new Error('ophtml: <theme> requires a valid key');
+                if (sizeElement.hasAttribute('current') && currentValue !== 'true' && currentValue !== 'false')
+                    throw new Error('ophtml: <theme> current must be true or false');
+                const current = currentValue === 'true';
+                if (current && themes.some(theme => theme.current))
+                    throw new Error('ophtml: only one <theme> can be current');
+                const variables = {};
+                for (const colorElement of sizeElement.querySelectorAll('[key][code]')) {
+                    const key = colorElement.getAttribute('key')?.trim();
+                    let code = colorElement.getAttribute('code')?.trim();
+                    if (!key || !/^[a-zA-Z_][a-zA-Z0-9_-]*$/.test(key) || !code)
+                        throw new Error('ophtml: theme colors require valid key and code attributes');
+                    if (/^(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(code))
+                        code = '#' + code;
+                    if (!CSS.supports('color', code))
+                        throw new Error('ophtml: invalid theme color for ' + key + ': ' + code);
+                    variables['--ophtml-color-' + key] = code;
+                    colorKeys.add(key);
+                }
+                if (!Object.keys(variables).length)
+                    throw new Error('ophtml: <theme> requires at least one color');
+                themes.push({ key: themeKey, variables, current });
+            }
+            else if (sizeElement.localName === 'flex') {
+                includeFlex = true;
+            }
+        }
+        if (!Object.keys(sizes).length && !themes.length && !includeFlex)
+            return;
+        let css = positionUtilityCss + window._dy.style.overflow();
+        if (Object.keys(sizes).length) {
+            css += window._dy.style.size({ sizes });
+            for (const [key, value] of Object.entries(sizes)) {
+                for (const [prefix, properties] of Object.entries(sizeProperties)) {
+                    if (!prefix.startsWith('_'))
+                        continue;
+                    for (const important of [false, true]) {
+                        const declarations = Object.fromEntries(properties.map(property => [
+                            property, value + (important ? ' !important' : ''),
+                        ]));
+                        const className = prefix.slice(1) + (important ? '-i-' : '-') + key;
+                        css += styleRule('.' + styleClass(className), declarations);
+                    }
+                }
+            }
+        }
+        if (includeFlex)
+            css += window._dy.style.flex();
+        if (themes.length) {
+            css += window._dy.style.color({
+                colors: Object.fromEntries([...colorKeys].map(key => [key, 'var(--ophtml-color-' + key + ')'])),
+            });
+            for (const theme of themes)
+                css += styleRule('[data-theme="' + theme.key + '"]', theme.variables);
+            const activeTheme = themes.find(theme => theme.current) ||
+                (!document.documentElement.hasAttribute('data-theme') ? themes[0] : null);
+            if (activeTheme)
+                document.documentElement.dataset.theme = activeTheme.key;
+        }
+        this.hidden = true;
+        this._opStyleId ||= 'ophtml-live-style-' + ++opStyleLiveId;
+        return window._dy.style.live(this._opStyleId, css);
+    }
+}
+class OpAnimation extends OpElement {
+    async activate() {
+        const componentLoads = Array.from(this.querySelectorAll('op-com'), component => component.ready)
+            .filter(ready => ready && typeof ready.then === 'function');
+        await Promise.all(componentLoads);
+        if (!this.isConnected)
+            return;
+        const effect = this.getAttribute('key')?.trim();
+        if (!effect)
+            throw new Error('ophtml: <op-animation> requires key');
+        const normalizedEffect = effect.toLowerCase().replace(/^op-/, '').replaceAll('-', '');
+        const name = Object.keys(motionNames).find(key => key.toLowerCase() === normalizedEffect);
+        if (!name)
+            throw new RangeError('ophtml: unknown animation ' + effect);
+        this.classList.add('op-' + motionNames[name]);
+        if (getComputedStyle(this).display === 'inline')
+            this.style.display = 'block';
+    }
+}
 class OpCom extends OpElement {
-    activate() { return window._dy.elementPageLoad(this, Number(this.dataset.tid)); }
+    activate() {
+        if (this.hasAttribute('data-tid'))
+            return window._dy.elementPageLoad(this, Number(this.dataset.tid));
+        const page = (this.getAttribute('page') ?? this.getAttribute('path'))?.trim();
+        if (!page)
+            throw new Error('ophtml: <op-com> requires page or path');
+        const dataAttribute = this.hasAttribute('params') ? 'params' : this.hasAttribute('data') ? 'data' : null;
+        const params = dataAttribute ? window._dy.js(this.getAttribute(dataAttribute), '<op-com> ' + dataAttribute) : {};
+        if (!params || typeof params !== 'object' || Array.isArray(params))
+            throw new TypeError('ophtml: <op-com> params must evaluate to an object');
+        if (this.innerHTML.trim() && !Object.hasOwn(params, 'content'))
+            params.content = this.innerHTML;
+        return window._dy.renderElement(this, page, params, this.getAttribute('css') || '');
+    }
 }
 class OpIf extends OpElement {
     activate() {
@@ -2253,7 +2383,8 @@ class OpElse extends OpElement {
 }
 function registerComponentElements() {
     for (const [name, constructor] of Object.entries({
-        'op-repeater': OpRepeater, 'op-switch': OpSwitch, 'op-com': OpCom,
+        'op-repeater': OpRepeater, 'op-switch': OpSwitch, 'op-style': OpStyle,
+        'op-animation': OpAnimation, 'op-com': OpCom,
         'op-if': OpIf, 'op-else': OpElse,
     })) {
         const existing = customElements.get(name);

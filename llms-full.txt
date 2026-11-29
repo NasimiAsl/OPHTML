@@ -161,7 +161,9 @@ Use lowercase paired template tags. Repeater, switcher, com and loader compile
 to HTMLElement-based op-repeater/op-switch/op-com activation signals. They run
 in a microtask after connection, using the same hidden templates/controllers.
 Generated hooks wait for their component's synchronous background code, if any.
-These generated signals are internal, not standalone component APIs.
+Generated hook elements carrying `data-tid` are internal activation signals.
+For direct component loading, use <op-com page="card" params="{name:'Ada'}"></op-com>;
+page is required, and params is a trusted JavaScript object expression.
 _dy.hookMode defaults to 'elements'; 'legacy' restores image-load triggers.
 Inline content/callscript still use image signals. <switch> aliases <switcher>.
 Give consuming loader/repeater/switcher/content tags a dedicated wrapper.
@@ -179,6 +181,7 @@ Listen on the mounted container. The example is at examples/native-hooks/.
 <div><loader page="card" params="{name:'Ada'}"></loader></div>
 <iloader page="card" params="{name:'Ada'}"></iloader>
 <com "card" params="{name:'Ada'}"></com>
+<op-com page="card" params="{name:'Ada'}"></op-com>
 <div><content params="{name:'Ada'}">$$name</content></div>
 <icontent params="{name:'Ada'}">$$name</icontent>
 <dy "{name:'Ada'}">$$name</dy>
@@ -247,6 +250,15 @@ _dyStyle is the integrated compatibility alias; do not import old dystyle.js.
 Default sizes: 0=0px,xs=4px,sm=8px,md=16px,lg=24px,xl=32px,full=100%,auto=auto.
 Default colors: main=#1462ab,white=#fff,black=#000,transparent=transparent.
 Default text sizes: sm=12px,md=16px,lg=24px,xl=32px.
+
+<op-style> supports <size keys="0005 0025 005 01 015 02 03 04 05 06 07 08 09 10" units="32pt"></size> and <flex></flex>;
+keys multiply the base unit (0005=1.6pt, 005=16pt, 01=32pt, 10=320pt) and install live size utilities.
+Keys prefixed by p use the suffix as a multiplier, e.g. <size keys="p00 p100" units="1%"></size> yields 0% and 100%.
+<flex> installs OPHTML flex utilities such as f, f-r, and f-ac.
+<op-style> also installs relative, absolute, fixed, and owf/owf-x/owf-y utilities.
+<theme key="dark" current="true"><primary key="prm" code="#550000"></primary></theme> defines a palette;
+only one theme may be current. current=true selects the initial theme, otherwise the first is default.
+Switch with document.documentElement.dataset.theme = 'dark'.
 Default radius: 0=0px,sm=4px,md=8px,lg=16px,full=9999px.
 Default borders: 0=0px,1=1px,2=2px. Default opacity: 0=0,05=.5,1=1.
 
@@ -297,6 +309,8 @@ Most run once at 300ms/ease-out/both fill. CSS spin loops at 1s/linear.
 Modifiers: op-fast=150ms, op-slow=1s, op-loop=infinite, op-paused.
 CSS variables: --op-duration, --op-delay, --op-easing, --op-repeat.
 Legacy animated fadeIn/bounceIn/zoomIn/etc. classes remain available.
+<op-animation key="fadeIn">...</op-animation> applies the matching op-fade-in
+class to its wrapper; keys accept camel-case, dashed, or op-prefixed names.
 
 const motion = _dy.animate('#card', 'fadeIn', {duration:400});
 if (motion) { await motion.finished; motion.cancel(); }

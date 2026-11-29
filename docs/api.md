@@ -31,6 +31,11 @@ Loads into a generated `<div>`, replaces the target's contents after successful 
 await _dy.renderElement(document.querySelector('#app'), 'products', { products }, 'page');
 ```
 
+In HTML templates, `<op-com path="products" data="{heading:'Products'}"></op-com>`
+loads a component into the custom element using the same managed mount behavior.
+`path`/`page` names the component; `data`/`params` is an optional trusted
+JavaScript object expression.
+
 ### `await _dy.renderTemplate(template, data?, showData?)`
 
 Compiles an in-memory template. Ordinary text placeholders are filled from `data` in a final interpolation pass. Unlike `render`, its initial parameter object is `{ data, TID }`: conditions should use `$$data` or `$$$item.data`.

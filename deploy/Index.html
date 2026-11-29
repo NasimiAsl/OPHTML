@@ -1,0 +1,460 @@
+<!doctype html>
+<html lang="en" data-theme="gray">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="description" content="A mobile-friendly web app built with OPHTML.">
+    <meta name="theme-color" content="#888888">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="OPHTML App">
+    <meta property="og:description" content="A mobile-friendly web app built with OPHTML.">
+    <meta name="twitter:card" content="summary">
+    <title>OPHTML App</title>
+
+    <script type="module">
+        import OPHTML from '../dyHTML/ophtml.js';
+        import { setupStudioVideo } from './studio-video.js';
+        OPHTML.html.root = './coms/';
+
+        const menu = document.querySelector('#menu-items');
+        const back = document.querySelector('#menu-back');
+        const title = document.querySelector('#menu-title');
+        const studioItem = menu.querySelector('[data-menu="studio"]');
+        const studioVideo = setupStudioVideo(
+            document.querySelector('#studio-video'),
+            studioItem,
+            document.querySelector('#studio-background'),
+        );
+        let homeItems = Array.from(menu.children);
+        let arenaHeight = 0;
+        let bodies = [];
+        let activeDrag = null;
+        let suppressClickUntil = 0;
+        let physicsFrame = 0;
+        let previousFrameTime = 0;
+
+        const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+
+        async function initializeBodies() {
+            const items = Array.from(menu.children).filter(item => item.localName === 'op-com');
+            await Promise.all(items.map(item => item.ready));
+            for (const item of items) {
+                item.style.transform = '';
+                item.style.position = '';
+                item.style.zIndex = '';
+                item.style.willChange = 'transform';
+            }
+            await new Promise(resolve => requestAnimationFrame(resolve));
+            arenaHeight = Math.max(arenaHeight, menu.clientHeight);
+            menu.style.minHeight = arenaHeight + 'px';
+            const arena = menu.getBoundingClientRect();
+            const width = menu.clientWidth;
+            const height = menu.clientHeight;
+            bodies = items.map(item => {
+                const rect = item.getBoundingClientRect();
+                const x = rect.left - arena.left;
+                const y = rect.top - arena.top;
+                return {
+                    item,
+                    baseX: x,
+                    baseY: y,
+                    x: clamp(x, 0, Math.max(0, width - rect.width)),
+                    y: clamp(y, 0, Math.max(0, height - rect.height)),
+                    width: rect.width,
+                    height: rect.height,
+                    radius: Math.min(rect.width, rect.height) * 0.46,
+                    vx: 0,
+                    vy: 0,
+                };
+            });
+            for (const body of bodies)
+                renderBody(body);
+        }
+
+        function renderBody(body) {
+            body.item.style.transform =
+                `translate3d(${body.x - body.baseX}px, ${body.y - body.baseY}px, 0)`;
+        }
+
+        function resolveCollisions(draggedBody) {
+            for (let first = 0; first < bodies.length; first++) {
+                for (let second = first + 1; second < bodies.length; second++) {
+                    const a = bodies[first];
+                    const b = bodies[second];
+                    const dx = b.x + b.width / 2 - a.x - a.width / 2;
+                    const dy = b.y + b.height / 2 - a.y - a.height / 2;
+                    const distance = Math.hypot(dx, dy);
+                    const overlap = a.radius + b.radius - distance;
+                    if (overlap <= 0)
+                        continue;
+                    const nx = distance ? dx / distance : 1;
+                    const ny = distance ? dy / distance : 0;
+                    const inverseA = a === draggedBody ? 0 : 1;
+                    const inverseB = b === draggedBody ? 0 : 1;
+                    const inverseTotal = inverseA + inverseB;
+                    if (!inverseTotal)
+                        continue;
+                    const separation = overlap / inverseTotal;
+                    a.x -= nx * separation * inverseA;
+                    a.y -= ny * separation * inverseA;
+                    b.x += nx * separation * inverseB;
+                    b.y += ny * separation * inverseB;
+                    const speed = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+                    if (speed < 0) {
+                        const impulse = -(1 + 0.68) * speed / inverseTotal;
+                        a.vx -= impulse * nx * inverseA;
+                        a.vy -= impulse * ny * inverseA;
+                        b.vx += impulse * nx * inverseB;
+                        b.vy += impulse * ny * inverseB;
+                    }
+                }
+            }
+        }
+
+        function runPhysics(time) {
+            physicsFrame = 0;
+            const dt = previousFrameTime ? Math.min((time - previousFrameTime) / 1000, 0.03) : 0;
+            previousFrameTime = time;
+            const draggedBody = activeDrag?.body;
+            const width = menu.clientWidth;
+            const height = menu.clientHeight;
+
+            if (dt > 0) {
+                if (draggedBody) {
+                    for (const body of bodies) {
+                        if (body === draggedBody)
+                            continue;
+                        const dx = body.x + body.width / 2 - draggedBody.x - draggedBody.width / 2;
+                        const dy = body.y + body.height / 2 - draggedBody.y - draggedBody.height / 2;
+                        const distance = Math.hypot(dx, dy);
+                        const reach = body.radius + draggedBody.radius + 36;
+                        if (distance < reach) {
+                            const force = (reach - distance) * 3.5;
+                            body.vx += (distance ? dx / distance : 1) * force * dt;
+                            body.vy += (distance ? dy / distance : 0) * force * dt;
+                        }
+                    }
+                }
+
+                const damping = Math.exp(-1.6 * dt);
+                for (const body of bodies) {
+                    if (body === draggedBody)
+                        continue;
+                    body.vx *= damping;
+                    body.vy *= damping;
+                    body.x += body.vx * dt;
+                    body.y += body.vy * dt;
+                }
+                resolveCollisions(draggedBody);
+
+                for (const body of bodies) {
+                    const maxX = Math.max(0, width - body.width);
+                    const maxY = Math.max(0, height - body.height);
+                    if (body.x < 0) {
+                        body.x = 0;
+                        body.vx = Math.abs(body.vx) * 0.68;
+                    } else if (body.x > maxX) {
+                        body.x = maxX;
+                        body.vx = -Math.abs(body.vx) * 0.68;
+                    }
+                    if (body.y < 0) {
+                        body.y = 0;
+                        body.vy = Math.abs(body.vy) * 0.68;
+                    } else if (body.y > maxY) {
+                        body.y = maxY;
+                        body.vy = -Math.abs(body.vy) * 0.68;
+                    }
+                    renderBody(body);
+                }
+            }
+
+            if (draggedBody || bodies.some(body => Math.hypot(body.vx, body.vy) > 3))
+                physicsFrame = requestAnimationFrame(runPhysics);
+        }
+
+        function schedulePhysics() {
+            if (!physicsFrame)
+                physicsFrame = requestAnimationFrame(runPhysics);
+        }
+
+        menu.addEventListener('pointerdown', event => {
+            if (event.button !== 0 || !event.isPrimary)
+                return;
+            const item = event.target instanceof Element ? event.target.closest('op-com') : null;
+            const body = bodies.find(candidate => candidate.item === item);
+            if (!body)
+                return;
+            const arena = menu.getBoundingClientRect();
+            activeDrag = {
+                body,
+                pointerId: event.pointerId,
+                grabX: event.clientX - arena.left - body.x,
+                grabY: event.clientY - arena.top - body.y,
+                lastX: body.x,
+                lastY: body.y,
+                lastTime: event.timeStamp,
+                moved: false,
+            };
+            item.setPointerCapture(event.pointerId);
+        });
+
+        menu.addEventListener('pointermove', event => {
+            const drag = activeDrag;
+            if (!drag || drag.pointerId !== event.pointerId)
+                return;
+            const dx = event.clientX - (menu.getBoundingClientRect().left + drag.grabX + drag.body.x);
+            const dy = event.clientY - (menu.getBoundingClientRect().top + drag.grabY + drag.body.y);
+            if (!drag.moved && Math.hypot(dx, dy) < 6)
+                return;
+            drag.moved = true;
+            event.preventDefault();
+            const arena = menu.getBoundingClientRect();
+            const nextX = clamp(event.clientX - arena.left - drag.grabX, 0, Math.max(0, menu.clientWidth - drag.body.width));
+            const nextY = clamp(event.clientY - arena.top - drag.grabY, 0, Math.max(0, menu.clientHeight - drag.body.height));
+            const dt = Math.max((event.timeStamp - drag.lastTime) / 1000, 1 / 120);
+            drag.body.vx = clamp((nextX - drag.lastX) / dt, -1800, 1800);
+            drag.body.vy = clamp((nextY - drag.lastY) / dt, -1800, 1800);
+            drag.body.x = nextX;
+            drag.body.y = nextY;
+            drag.lastX = nextX;
+            drag.lastY = nextY;
+            drag.lastTime = event.timeStamp;
+            drag.body.item.classList.add('is-dragging');
+            drag.body.item.style.zIndex = '10';
+            renderBody(drag.body);
+            schedulePhysics();
+        });
+
+        function finishDrag(event) {
+            const drag = activeDrag;
+            if (!drag || drag.pointerId !== event.pointerId)
+                return;
+            activeDrag = null;
+            drag.body.item.classList.remove('is-dragging');
+            drag.body.item.style.zIndex = '';
+            if (drag.moved)
+                suppressClickUntil = performance.now() + 350;
+            schedulePhysics();
+        }
+
+        menu.addEventListener('pointerup', finishDrag);
+        menu.addEventListener('pointercancel', finishDrag);
+
+        studioItem.addEventListener('keydown', event => {
+            if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                studioItem.click();
+            }
+        });
+
+        menu.addEventListener('click', async event => {
+            if (performance.now() < suppressClickUntil) {
+                event.preventDefault();
+                return;
+            }
+            const item = event.target instanceof Element
+                ? event.target.closest('op-com[data-menu]')
+                : null;
+            if (item?.dataset.menu !== 'studio')
+                return;
+
+            studioVideo.setActive(true);
+            homeItems = Array.from(menu.children);
+            title.textContent = 'STUDIO';
+            title.hidden = false;
+            back.hidden = false;
+            menu.replaceChildren();
+            for (const label of ['8 BALL', 'SNOOKER']) {
+                const child = document.createElement('op-com');
+                child.setAttribute('path', 'item');
+                child.setAttribute('data', "{progress:'15%'}");
+                child.textContent = label;
+                menu.append(child);
+            }
+            await initializeBodies();
+        });
+
+        back.addEventListener('click', async () => {
+            studioVideo.setActive(false);
+            menu.replaceChildren(...homeItems);
+            title.hidden = true;
+            back.hidden = true;
+            await initializeBodies();
+        });
+
+        await initializeBodies();
+    </script>
+    <style>
+        @font-face {
+            font-family: "OP-Rounded-Pixel-Plain";
+            src: url("./OP-Rounded-Pixel-Plain.woff2") format("woff2");
+            font-display: swap;
+        }
+
+        .op-rounded-pixel,
+        .op-rounded-pixel * {
+            font-family: "OP-Rounded-Pixel-Plain", sans-serif;
+        }
+
+        #menu-items > op-com {
+            cursor: grab;
+            touch-action: none;
+            user-select: none;
+        }
+
+        #menu-items > op-com.is-dragging {
+            cursor: grabbing;
+        }
+
+        html,
+        *,
+        body {
+            padding: 0;
+            margin: 0;
+        }
+
+        html,
+        body {
+            min-height: 100%;
+            background: #888888;
+        }
+
+        body {
+            
+            min-height: 100vh;
+            min-height: 100svh;
+            background-color: var(--ophtml-color-prm, #888888);
+        }
+
+        #studio-background {
+            position: fixed;
+            inset: 0;
+            z-index: 0;
+            overflow: hidden;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 180ms ease;
+        }
+
+        #studio-background.is-visible {
+            opacity: 1;
+        }
+
+        #studio-background::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background: linear-gradient(rgba(5, 8, 17, 0.25), rgba(5, 8, 17, 0.65));
+        }
+
+        #studio-video {
+            display: block;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            opacity: 0.3;
+            filter: grayscale(1) blur(3px);
+        }
+
+        #app-shell {
+            z-index: 1;
+            background: transparent;
+        }
+
+        #studio-item:focus-visible {
+            outline: 2px solid var(--ophtml-color-text, #fff);
+            outline-offset: 4px;
+            border-radius: 50%;
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            #studio-background {
+                transition: none;
+            }
+        }
+    </style>
+    <op-style>
+
+        <size keys="0005 0025 005 01 015 02 03 04 05 06 07 08 09 10" units="32pt"></size>
+        <size keys="p00 p100" units="1%"></size>
+        <flex />
+        <theme key="light">
+
+            <primary key="prm" code="#ff0000" />
+            <secondary key="sec" code="#550000" />
+
+        </theme>
+        <theme current="true" key="gray">
+            <primary key="prm" code="#050811" />
+            <secondary key="sec" code="#555555" />
+            <text key="text" code="#ffffff" />
+            <texthover key="hvr" code="#5a5a9a" />
+        </theme>
+        <theme key="dark">
+            <primary key="prm" code="#550000" />
+            <secondary key="sec" code="885500" />
+        </theme>
+    </op-style>
+</head>
+
+<body>
+    <div id="studio-background" aria-hidden="true">
+        <video id="studio-video" data-src="./files/studio.mp4" data-mobile-src="./files/studio-mobile.mp4"
+            preload="none" muted loop playsinline disablepictureinpicture tabindex="-1"></video>
+    </div>
+    <op-animation key="fadeIn">
+        <div id="app-shell" class="fixed  f cprm c-tsec w-p100 h-p100 f-center f-c">
+            <h1 class="c-ttext">RUDAN GAME STUDIO LLC</h1>
+            <h3>AI based game development. </h3>
+
+            <div class="w-mx-10 mt-015 f f-c">
+                <h2 id="menu-title" class="c-ttext" hidden></h2>
+                <div id="menu-items" class="w-p100 f f-r f-w f-at f-ct f-js">
+
+
+                <op-com path="item" data="{progress:'15%'}">
+                    OP - ONE<br /> <h5>Over Powerd 3D OS</h5>
+                </op-com>
+                <op-com id="studio-item" path="item" data="{progress:'15%'}" data-menu="studio"
+                    role="button" tabindex="0" aria-expanded="false">
+                    STUDIO
+                </op-com>
+                <op-com path="item" data="{progress:'15%'}">
+                    STORE
+                </op-com>
+                <op-com path="item" data="{progress:'35%'}">
+                    OP - SERVER <br /> <h5>GAME BASE</h5>
+                </op-com>
+                <op-com path="item" data="{progress:'15%'}">
+                    BRAINCELL  <br /> <h5>SHADOW BASE LEARNING MACHINE</h5>
+                </op-com>
+                <op-com path="item" data="{progress:'95%'}">
+                    OPEN SOURCE
+                </op-com>
+                </div>
+                <button id="menu-back" class="w-01 h-01 f-ss mt-005" type="button"
+                    style="padding:0;border:1px solid var(--ophtml-color-sec, #555);border-radius:50%;background:var(--ophtml-color-sec, #555);color:var(--ophtml-color-text, #fff);font-family:'OP-Rounded-Pixel-Plain', sans-serif;font-size:10px;cursor:pointer;"
+                    aria-label="Back to main menu" hidden>Back</button>
+            </div>
+
+        </div>
+    </op-animation>
+
+    <div class="fixed  f cprm c-tsec l-005 t-005 w-01 h-01 f f-at f-ct f-c f-jb">
+
+        <svg class="w-02" width="297mm" height="297mm" viewBox="0 0 297 297" version="1.1" id="svg1"
+            xml:space="preserve" xmlns="http://www.w3.org/2000/svg" xmlns:svg="http://www.w3.org/2000/svg">
+
+            <defs id="defs1" />
+            <g inkscape:label="Layer 1" inkscape:groupmode="layer" id="layer1">
+                <path style="fill:#b2afb5;stroke-width:3.1633;fill-opacity:1"
+                    d="m 108.16724,228.14158 c -0.26066,-0.4217 1.28408,-2.26935 3.43265,-4.10591 3.819,-3.26437 3.8824,-3.39742 2.82949,-5.93936 -0.82136,-1.98288 -0.86188,-3.44215 -0.17082,-6.14681 0.49845,-1.95068 1.56871,-6.26812 2.37839,-9.59433 l 1.47215,-6.04768 -2.40247,-7.07847 c -2.2209,-6.54352 -2.363,-7.69942 -1.88021,-15.29474 0.50635,-7.96606 0.60489,-8.28637 3.23574,-10.51701 3.19134,-2.7058 2.98905,-2.92597 6.4553,7.02586 2.09509,6.01515 2.50591,8.68815 2.93991,19.12816 0.27743,6.67474 0.8136,14.77229 1.19137,17.9946 0.53194,4.53735 0.39576,6.66186 -0.60382,9.41985 l -1.29066,3.56115 2.69293,2.45963 c 3.89007,3.553 3.51557,4.73285 -1.7011,5.35946 -6.56601,0.78865 -18.03844,0.6501 -18.57892,-0.22427 z m 32.27837,-0.82834 c -0.81066,-0.51344 -0.99451,-1.59614 -0.61479,-3.62031 0.3654,-1.94762 0.0655,-3.95306 -0.92062,-6.15962 -1.08905,-2.43657 -1.60762,-6.69017 -2.03134,-16.6631 -0.31286,-7.36522 -1.13968,-16.77719 -1.83716,-20.91546 -0.69744,-4.1383 -1.1788,-7.61348 -1.06964,-7.72261 0.52906,-0.5291 4.23757,2.80439 6.3237,5.68424 2.1621,2.98464 2.27617,3.51886 1.48742,6.96566 -0.7646,3.34128 -0.61444,4.22327 1.43048,8.40294 1.64208,3.35631 2.13482,5.35235 1.75178,7.09632 -0.4026,1.83304 0.20973,3.90126 2.50363,8.45636 2.43141,4.82809 2.93969,6.63668 2.55032,9.07471 -0.45093,2.82369 -0.24231,3.21594 2.87165,5.40074 5.39422,3.78465 4.57888,4.76037 -3.96552,4.74543 -4.02784,-0.006 -7.8438,-0.34246 -8.47991,-0.7453 z m -39.16192,-66.82627 c -3.275319,-8.70909 -3.504371,-7.89191 3.40793,-12.15769 3.42247,-2.11211 7.85461,-4.39516 9.8492,-5.0734 8.02566,-2.72915 11.44528,-4.48459 23.59564,-12.11262 27.04598,-16.97955 29.81062,-18.52626 36.37423,-20.34987 3.53565,-0.98233 10.75973,-3.03222 16.05349,-4.55528 5.29376,-1.52307 11.13155,-2.9991 12.97288,-3.28004 l 3.34782,-0.51084 -3.34782,1.63189 c -1.84133,0.89752 -7.49081,3.39378 -12.55437,5.54724 -9.68937,4.12074 -13.70886,5.85477 -17.15765,7.402 -1.15081,0.51629 -9.74735,7.53971 -19.10343,15.60763 -9.35605,8.06789 -18.20688,15.65438 -19.66849,16.85887 -1.46163,1.20446 -6.48841,3.58937 -11.17065,5.29981 -4.89989,1.78995 -10.74173,4.67919 -13.76402,6.80734 -2.88796,2.03362 -5.65004,3.69749 -6.13788,3.69749 -0.48785,0 -1.70145,-2.16563 -2.69688,-4.81253 z m 0.81335,-18.83154 c -0.43536,-0.57541 -1.2857,-3.63913 -1.88963,-6.80826 -1.238688,-6.49989 -1.273012,-6.44397 5.36876,-8.75103 1.82109,-0.63256 6.64496,-3.18118 10.71975,-5.66364 4.07478,-2.48244 8.06478,-4.51351 8.86668,-4.51351 0.8019,0 1.8158,-0.31127 2.2531,-0.69143 0.43732,-0.3803 2.48996,-1.20139 4.56143,-1.82469 2.07148,-0.62327 4.14294,-1.36348 4.60327,-1.64486 0.46033,-0.28153 2.34347,-1.00318 4.1848,-1.60395 4.79959,-1.56597 23.96122,-8.44806 25.94569,-9.31863 3.90716,-1.714072 10.12967,-3.409382 15.34001,-4.179322 27.10688,-4.0057 34.4342,-4.97376 36.96988,-4.88431 2.19492,0.0775 2.40477,0.19012 0.83694,0.44891 -1.1508,0.19011 -2.65733,0.57006 -3.34782,0.84447 -1.23659,0.49142 -10.85236,3.07458 -27.12528,7.286862 -6.23191,1.61316 -12.47387,4.25608 -25.10875,10.63134 -26.07722,13.158 -36.40345,18.57876 -42.76072,22.44723 -3.2223,1.96078 -8.1185,4.50721 -10.88044,5.65871 -2.76198,1.15151 -5.37955,2.43534 -5.81688,2.85296 -1.07764,1.02918 -1.78122,0.955 -2.72079,-0.28692 z m -0.75426,-25.01331 c 0.31854,-2.00885 0.79883,-5.24716 1.0673,-7.19617 0.26857,-1.94901 0.91069,-3.89229 1.42706,-4.31839 0.51635,-0.42609 5.0818,-1.81909 10.14539,-3.09552 7.09362,-1.78818 10.16696,-3.027282 13.39132,-5.399092 2.30165,-1.69304 5.87964,-3.51481 7.95109,-4.04837 2.0715,-0.53359 9.41581,-2.446875 16.3207,-4.251769 32.967,-8.617379 30.40339,-8.153608 51.30311,-9.281041 14.72319,-0.794245 19.73501,-0.815533 20.46361,-0.08693 0.72861,0.728612 0.36024,0.965364 -1.50409,0.966678 -1.35797,7.19e-4 -10.00164,1.289388 -19.20819,2.863183 l -16.73914,2.861437 -23.01638,9.342422 c -12.65898,5.138312 -25.01679,10.535072 -27.4618,11.992822 -2.44501,1.45772 -5.83468,3.48834 -7.53262,4.51246 -3.06667,1.84971 -5.6949,2.75647 -17.73391,6.11834 -3.45246,0.96408 -6.99166,1.9598 -7.86486,2.21267 -1.44423,0.41825 -1.53537,0.12969 -1.00859,-3.19273 z m 14.9018,-37.903007 -3.91766,-3.701555 -0.29925,-6.587779 -0.29925,-6.587781 6.04774,-2.752674 6.04773,-2.752677 7.8339,2.998507 c 4.30861,1.64918 9.3222,2.998511 11.14129,2.998511 4.77789,0 4.97585,1.471307 0.28375,2.109039 -6.56193,0.891867 -6.92037,1.099587 -6.92906,4.015309 -0.006,1.645115 -1.24685,4.61637 -3.24777,7.770064 -2.58702,4.077457 -3.78696,5.215786 -5.95537,5.64947 -5.25194,1.050382 -6.70555,0.62156 -10.70624,-3.158434 z"
+                    id="path2" />
+            </g>
+        </svg>
+
+    </div>
+</body>
+
+</html>

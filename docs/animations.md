@@ -8,6 +8,11 @@ Importing OPHTML installs animation CSS once. No `style.use()` call is needed fo
 <span class="op-spin">↻</span>
 ```
 
+`<op-animation key="fadeIn">...</op-animation>` applies the same effect class to
+its wrapper. The key accepts case-insensitive camel-case, dashed, or `op-`-prefixed
+effect names, e.g. `SlideUp`, `slide-up`, or `op-slide-up`. It waits for nested
+`<op-com>` components to load before starting the animation.
+
 | CSS class | JavaScript effect | Behavior |
 | --- | --- | --- |
 | `op-fade-in`, `op-fade-out` | `fadeIn`, `fadeOut` | Fade in/out |

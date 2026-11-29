@@ -16,6 +16,7 @@ No runtime dependencies or build step. OPHTML 1.1.1 preserves the dyHTML workflo
 Repeater, switcher, and component-loader triggers now use classes extending
 `HTMLElement`, registered as `op-repeater`, `op-switch`, and `op-com`. Keep writing
 the existing short template tags; `<switch>` also aliases `<switcher>`.
+For direct component embeds, use `<op-com page="card" params="{name:'Ada'}"></op-com>`.
 `<if test="$$available">Yes<else>No</else></if>` adds connection-time branches.
 See the [native hook example](examples/native-hooks/index.html) and
 [template guide](docs/templates.md). Set `_dy.hookMode = 'legacy'` to use the

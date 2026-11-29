@@ -114,6 +114,7 @@ Avoid reusing outer parameter names as item fields: outer substitution happens f
 | `loader` | Load a component into its parent | `<loader page="card" params="{name:'Ada'}"></loader>` |
 | `iloader` | Loader with a generated wrapper | `<iloader page="card" params="{name:'Ada'}"></iloader>` |
 | `com` | Wrapped loader shorthand | `<com "card" params="{name:'Ada'}"></com>` |
+| `op-com` | Load a component directly into this custom element | `<op-com path="card" data="{name:'Ada'}"></op-com>` |
 | `repeater` | Repeat its template for object entries | `<repeater params="$$items">...</repeater>` |
 | `switcher` | Choose a case separated by `$$next-case` | See below |
 | `content` | Render inline content with parameters | `<content params="{name:'Ada'}">$$name</content>` |
@@ -128,8 +129,13 @@ Their classes extend `HTMLElement` and activate the existing controllers from
 `connectedCallback()` after one microtask, rather than waiting for an image load.
 When a component has synchronous background code, its generated hooks wait for
 that code before activation, preserving controller-mount initialization order.
-The generated hook sits before a hidden template; it is not a standalone component
-API. Use lowercase paired template tags and the shown attributes, and give consuming
+Generated hooks are internal activation signals. For direct component loading,
+`<op-com>` accepts `path` (or `page`) for the component name and `data` (or
+`params`) as a trusted JavaScript object expression, plus an optional `css` class
+for its generated controller wrapper. Non-empty inner content is passed as
+`content` for `$$content` substitution unless `data`/`params` already defines
+`content`. Configure `_dy.root` to the component directory as usual.
+Use lowercase paired template tags and the shown attributes, and give consuming
 tags their own wrapper. `<switch>` is an alias of `<switcher>`.
 
 Set `_dy.hookMode = 'legacy'` before rendering to retain the original image-load
