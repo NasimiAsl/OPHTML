@@ -49,9 +49,10 @@ playback and resume the selected video when visible. Each video uses grayscale
 and 15% opacity, with a 600ms fade-in. Screen blending lets the page show through black pixels; a 1.2×
 contrast filter suppresses near-black compression noise while retaining lighter
 details. This is browser compositing; the MP4 files remain unchanged and do not
-contain an alpha channel. It displays at the selected file's native pixel
-dimensions, centered in the viewport. It does not scale to fill the screen;
-overflow is clipped at the viewport edges.
+contain an alpha channel. Studio fills the viewport on desktop and mobile,
+using a centered crop that preserves the video's proportions. OP Server and
+Store display at the selected file's native pixel dimensions, centered in the
+viewport, with overflow clipped at the edges.
 
 Only the recording chosen for the current menu item is requested when it is
 first shown. For OP Server and Store, screens up to 700 CSS pixels wide, primary
